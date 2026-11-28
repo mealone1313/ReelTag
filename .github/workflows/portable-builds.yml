@@ -62,7 +62,7 @@ jobs:
       - name: Install FFmpeg on macOS
         if: runner.os == 'macOS'
         run: |
-          brew install ffmpeg
+          brew install ffmpeg dylibbundler
 
       - name: Install build dependencies
         run: |

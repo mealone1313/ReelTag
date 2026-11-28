@@ -57,6 +57,9 @@ VLC Lua extensions directory for live tagging.
 
 The current project cannot produce both native bundles from Linux: Windows
 executables and macOS app bundles must be compiled on matching build machines.
+macOS builds also require `dylibbundler`; the automated workflow installs it
+and embeds FFmpeg's dynamic libraries so Homebrew is not required on the USB
+target computer.
 Use an exFAT-formatted USB drive if the same drive must be writable from both
 Windows and macOS.
 

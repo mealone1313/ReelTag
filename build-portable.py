@@ -40,6 +40,33 @@ def copy_portable_tools(tool_directory: Path | None, destination: Path) -> list[
     return copied
 
 
+def bundle_macos_libraries(tools_directory: Path, tool_names: list[str]) -> None:
+    if sys.platform != "darwin" or not tool_names:
+        return
+
+    bundler = shutil.which("dylibbundler")
+    if bundler is None:
+        raise RuntimeError(
+            "dylibbundler is required to make macOS FFmpeg packages portable."
+        )
+    libraries_directory = tools_directory / "libraries"
+    for tool_name in tool_names:
+        subprocess.run(
+            [
+                bundler,
+                "-od",
+                "-b",
+                "-x",
+                str(tools_directory / tool_name),
+                "-d",
+                str(libraries_directory),
+                "-p",
+                "@executable_path/libraries",
+            ],
+            check=True,
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -134,11 +161,17 @@ def main() -> int:
         integration_dir / "reeltag.lua",
     )
 
-    copied_tools = copy_portable_tools(args.ffmpeg_dir, package_dir / "tools")
+    tools_directory = package_dir / "tools"
+    copied_tools = copy_portable_tools(args.ffmpeg_dir, tools_directory)
     if args.require_ffmpeg and set(copied_tools) != {"ffmpeg", "ffprobe"}:
         parser.error(
             "Portable ffmpeg and ffprobe were not both found; use --ffmpeg-dir."
         )
+    if system == "darwin" and copied_tools:
+        try:
+            bundle_macos_libraries(tools_directory, copied_tools)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            parser.error(str(error))
 
     if system == "windows":
         launch_instruction = "Run Reeltag.exe."
