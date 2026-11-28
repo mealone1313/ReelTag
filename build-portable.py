@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Build a native, USB-friendly Reeltag distribution."""
+
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+
+
+def copy_portable_tools(tool_directory: Path | None, destination: Path) -> list[str]:
+    copied: list[str] = []
+    executable_suffix = ".exe" if os.name == "nt" else ""
+    for tool_name in ("ffmpeg", "ffprobe"):
+        source = None
+        if tool_directory is not None:
+            candidate = tool_directory / f"{tool_name}{executable_suffix}"
+            if candidate.is_file():
+                source = candidate
+        if source is None:
+            located = shutil.which(tool_name)
+            if located:
+                source = Path(located)
+        if source is None:
+            continue
+
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination / source.name)
+        copied.append(tool_name)
+        for pattern in ("*.dll", "*.dylib"):
+            for library in source.parent.glob(pattern):
+                target = destination / library.name
+                if not target.exists():
+                    shutil.copy2(library, target)
+    return copied
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Build Reeltag for the current operating system. Run this script "
+            "once on Windows and once on macOS to create both USB bundles."
+        )
+    )
+    parser.add_argument(
+        "--ffmpeg-dir",
+        type=Path,
+        help=(
+            "Directory containing portable ffmpeg/ffprobe binaries. "
+            "Libraries in that directory are copied as well."
+        ),
+    )
+    parser.add_argument(
+        "--require-ffmpeg",
+        action="store_true",
+        help="Fail instead of producing a bundle without ffmpeg and ffprobe.",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=PROJECT_DIR / "dist",
+        help="Output directory (default: dist).",
+    )
+    args = parser.parse_args()
+
+    system = platform.system().lower()
+    if system not in ("windows", "darwin"):
+        parser.error("Portable Windows and macOS builds must be run on their target OS.")
+    if not shutil.which("pyinstaller"):
+        parser.error("PyInstaller is missing; run: python -m pip install -r requirements-build.txt")
+
+    output = args.output.expanduser().resolve()
+    build_root = PROJECT_DIR / "build" / "portable"
+    pyinstaller_dist = build_root / "pyinstaller-dist"
+    work_path = build_root / "work"
+    shutil.rmtree(build_root, ignore_errors=True)
+    pyinstaller_dist.mkdir(parents=True)
+    work_path.mkdir(parents=True)
+
+    command = [
+        shutil.which("pyinstaller"),
+        "--noconfirm",
+        "--clean",
+        "--windowed",
+        "--onedir",
+        "--name",
+        "Reeltag",
+        "--distpath",
+        str(pyinstaller_dist),
+        "--workpath",
+        str(work_path),
+        "--specpath",
+        str(work_path),
+    ]
+    if system == "windows":
+        command += ["--icon", str(PROJECT_DIR / "assets" / "reeltag.ico")]
+    command.append(str(PROJECT_DIR / "ReelTag.py"))
+    subprocess.run(command, cwd=PROJECT_DIR, check=True)
+
+    machine = platform.machine().lower() or "native"
+    package_name = f"Reeltag-Portable-{platform.system()}-{machine}"
+    package_dir = output / package_name
+    shutil.rmtree(package_dir, ignore_errors=True)
+    package_dir.mkdir(parents=True)
+
+    if system == "windows":
+        built_application = pyinstaller_dist / "Reeltag"
+        for item in built_application.iterdir():
+            target = package_dir / item.name
+            if item.is_dir():
+                shutil.copytree(item, target)
+            else:
+                shutil.copy2(item, target)
+    else:
+        shutil.copytree(
+            pyinstaller_dist / "Reeltag.app",
+            package_dir / "Reeltag.app",
+            symlinks=True,
+        )
+
+    (package_dir / ".reeltag-portable").write_text(
+        "Native Reeltag USB distribution\n", encoding="utf-8"
+    )
+    (package_dir / "ReeltagData").mkdir()
+    integration_dir = package_dir / "VLC-extension"
+    integration_dir.mkdir()
+    shutil.copy2(
+        PROJECT_DIR / "integrations" / "vlc" / "ReelTags_vlc.lua",
+        integration_dir / "reeltag.lua",
+    )
+
+    copied_tools = copy_portable_tools(args.ffmpeg_dir, package_dir / "tools")
+    if args.require_ffmpeg and set(copied_tools) != {"ffmpeg", "ffprobe"}:
+        parser.error(
+            "Portable ffmpeg and ffprobe were not both found; use --ffmpeg-dir."
+        )
+
+    if system == "windows":
+        launch_instruction = "Run Reeltag.exe."
+    else:
+        launch_instruction = "Open Reeltag.app (Control-click > Open on first launch)."
+    ffmpeg_instruction = (
+        "Bundled FFmpeg enables thumbnails and runtime totals."
+        if copied_tools == ["ffmpeg", "ffprobe"]
+        else "FFmpeg is not bundled; place portable ffmpeg and ffprobe in the tools folder."
+    )
+    (package_dir / "START-HERE.txt").write_text(
+        "\n".join(
+            (
+                "Reeltag portable package",
+                "",
+                launch_instruction,
+                "Keep the entire folder together on the USB drive; do not copy only "
+                "Reeltag.exe or Reeltag.app.",
+                "The on-USB library database is stored in ReeltagData.",
+                ffmpeg_instruction,
+                "",
+                "To use live tagging, copy VLC-extension/reeltag.lua into VLC's Lua "
+                "extensions directory on this computer.",
+                "Build a separate package on the other operating system; this package "
+                "cannot run on Windows and macOS simultaneously.",
+            )
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    print(f"Portable package created: {package_dir}")
+    if copied_tools != ["ffmpeg", "ffprobe"]:
+        print(
+            "Warning: ffmpeg/ffprobe are missing. The app will run, but thumbnails "
+            "and runtime totals will be unavailable."
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
