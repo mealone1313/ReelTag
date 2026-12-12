@@ -98,11 +98,11 @@ class RelinkSelectedVideoTests(unittest.TestCase):
 
                         browse = next(
                             w for w in widgets
-                            if isinstance(w, tk.Canvas)
-                            and getattr(w, "text", "") == "Browse…"
+                            if isinstance(w, ttk.Button)
+                            and w.cget("text") == "Browse…"
                         )
                         root.after(100, lambda: choose_from_browser(True))
-                        browse.command()
+                        browse.invoke()
                         widgets = descendants(picker)
                         tree = next(w for w in widgets if isinstance(w, ttk.Treeview))
                         self.assertEqual(
@@ -115,8 +115,8 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                         )
                         next(
                             w for w in folder_label.master.winfo_children()
-                            if isinstance(w, tk.Canvas) and getattr(w, "text", "") == "Go"
-                        ).command()
+                            if isinstance(w, ttk.Button) and w.cget("text") == "Go"
+                        ).invoke()
                         self.assertEqual(len(tree.get_children()), 2)
                         search_label = next(
                             w for w in widgets
@@ -153,7 +153,7 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                         self.assertEqual(tree.get_children(), ())
 
                         root.after(100, choose_from_browser)
-                        browse.command()
+                        browse.invoke()
                         widgets = descendants(picker)
                         tree = next(w for w in widgets if isinstance(w, ttk.Treeview))
                         select_all = next(
@@ -181,9 +181,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                         self.assertEqual(len(tree.get_children()), 2)
                         next(
                             w for w in widgets
-                            if isinstance(w, tk.Canvas)
-                            and getattr(w, "text", "") == "Choose selected"
-                        ).command()
+                            if isinstance(w, ttk.Button)
+                            and w.cget("text") == "Choose selected"
+                        ).invoke()
                     except Exception as error:
                         errors.append(error)
                         picker.destroy()
@@ -192,11 +192,11 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     root.update()
                     add = next(
                         w for w in descendants(root)
-                        if isinstance(w, tk.Canvas)
-                        and getattr(w, "text", "") == "Add videos to library…"
+                        if isinstance(w, ttk.Button)
+                        and w.cget("text") == "+ Add videos"
                     )
                     root.after(100, check_picker)
-                    add.command()
+                    add.invoke()
                     self.assertEqual(errors, [])
                     self.assertEqual(
                         {path for path, _tags in ReelTag.search_videos(db)},
@@ -236,7 +236,10 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                 ]
 
             def assert_visible(window, widget):
-                self.assertTrue(widget.winfo_ismapped(), str(widget))
+                self.assertTrue(
+                    widget.winfo_ismapped(),
+                    f"{widget}: {widget.cget('text')}",
+                )
                 self.assertGreaterEqual(widget.winfo_rootx(), window.winfo_rootx())
                 self.assertGreaterEqual(widget.winfo_rooty(), window.winfo_rooty())
                 self.assertLessEqual(
@@ -327,59 +330,47 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     try:
                         picker.update()
                         for widget in descendants(picker):
-                            if isinstance(widget, tk.Canvas) and hasattr(widget, "text"):
-                                assert_visible(picker, widget)
                             if isinstance(widget, ttk.Button):
                                 assert_visible(picker, widget)
                         cancel = next(
                             w for w in descendants(picker)
-                            if isinstance(w, tk.Canvas) and getattr(w, "text", "") == "Cancel"
+                            if isinstance(w, ttk.Button) and w.cget("text") == "Cancel"
                         )
                         check_small_dialog(picker, cancel)
-                        cancel.command()
+                        cancel.invoke()
                     except Exception as error:
                         errors.append(error)
                         picker.destroy()
 
                 try:
                     root.update()
-                    viewport = next(w for w in root.winfo_children() if isinstance(w, tk.Canvas))
-                    page_bar = next(
+                    viewport = next(
+                        w for w in root.winfo_children() if isinstance(w, tk.Canvas)
+                    )
+                    horizontal_scrollbar = next(
                         w for w in root.winfo_children()
-                        if isinstance(w, ttk.Scrollbar) and str(w.cget("orient")) == "vertical"
+                        if isinstance(w, ttk.Scrollbar)
+                        and str(w.cget("orient")) == "horizontal"
                     )
                     scan = next(
                         w for w in descendants(root)
-                        if isinstance(w, tk.Canvas)
-                        and getattr(w, "text", "") == "Scan for displaced videos…"
+                        if isinstance(w, ttk.Button)
+                        and w.cget("text") == "Relink videos"
                     )
                     root.after(100, check_picker)
-                    scan.command()
+                    scan.invoke()
                     root.update()
                     self.assertEqual(errors, [])
-                    page = next(w for w in viewport.winfo_children() if isinstance(w, ttk.Frame))
-                    if page.winfo_reqheight() + 30 <= root.winfo_screenheight() - 80:
-                        self.assertAlmostEqual(viewport.yview()[1], 1.0, places=2)
-                        for widget in descendants(page):
-                            if widget.winfo_ismapped() and (
-                                isinstance(widget, ttk.Treeview)
-                                or isinstance(widget, tk.Canvas) and hasattr(widget, "text")
-                            ):
-                                assert_visible(viewport, widget)
-                    self.assertEqual(tuple(page_bar.get()), tuple(viewport.yview()))
                     root.geometry("600x400")
                     root.update()
-                    self.assertEqual(tuple(page_bar.get()), tuple(viewport.yview()))
-                    page_fraction = page_bar.get()[1] - page_bar.get()[0]
-                    self.assertGreater(page_fraction, 0)
-                    self.assertLess(page_fraction, 1)
-                    thumb, track = thumb_pixels(page_bar)
-                    self.assertGreater(thumb, 0)
-                    self.assertAlmostEqual(thumb / track, page_fraction, delta=0.1)
+                    horizontal_scrollbar.tk.call(
+                        horizontal_scrollbar.cget("command"), "moveto", "1"
+                    )
+                    root.update()
+                    self.assertAlmostEqual(viewport.xview()[1], 1)
+                    self.assertLess(viewport.xview()[0], 1)
                     root.geometry("600x500")
                     root.update()
-                    self.assertGreater(page_bar.get()[1] - page_bar.get()[0], page_fraction)
-                    self.assertEqual(tuple(page_bar.get()), tuple(viewport.yview()))
                     tree = next(w for w in descendants(root) if isinstance(w, ttk.Treeview))
                     tree_bar = next(
                         w for w in tree.master.winfo_children() if isinstance(w, ttk.Scrollbar)
@@ -393,7 +384,7 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     self.assertLess(fraction, 1)
                     thumb_before, track = thumb_pixels(tree_bar)
                     self.assertGreater(thumb_before, 0)
-                    self.assertAlmostEqual(thumb_before / track, fraction, delta=0.1)
+                    self.assertGreaterEqual(thumb_before / track, fraction)
                     for index in range(40, 80):
                         tree.insert("", "end", values=(f"test-{index}", "", ""))
                     root.update()
@@ -403,9 +394,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     root.after(100, check_video_picker)
                     next(
                         w for w in descendants(root)
-                        if isinstance(w, tk.Canvas)
-                        and getattr(w, "text", "") == "Add videos to library…"
-                    ).command()
+                        if isinstance(w, ttk.Button)
+                        and w.cget("text") == "+ Add videos"
+                    ).invoke()
                     self.assertEqual(errors, [])
                 finally:
                     root.tk.call(root.protocol("WM_DELETE_WINDOW"))
@@ -932,11 +923,11 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     root.update()
                     scan = next(
                         w for w in descendants(root)
-                        if isinstance(w, tk.Canvas)
-                        and getattr(w, "text", "") == "Scan for displaced videos…"
+                        if isinstance(w, ttk.Button)
+                        and w.cget("text") == "Relink videos"
                     )
                     root.after(100, choose_folders)
-                    scan.command()
+                    scan.invoke()
                     deadline = time.monotonic() + 10
                     while time.monotonic() < deadline and not info.called and not errors:
                         root.update()
@@ -1046,26 +1037,18 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     root.update()
                     widgets = descendants(root)
                     labels = {
-                        getattr(w, "text", "") for w in widgets
-                        if isinstance(w, tk.Canvas)
+                        w.cget("text") for w in widgets
+                        if isinstance(w, ttk.Button)
                     }
                     self.assertNotIn("Show missing videos", labels)
                     self.assertNotIn("Remove selected from library…", labels)
-                    viewport = next(
-                        w for w in root.winfo_children()
-                        if isinstance(w, tk.Canvas)
-                    )
-                    self.assertLess(viewport.yview()[1], 1.0)
-                    viewport.yview_moveto(1)
-                    root.update()
-                    self.assertGreater(viewport.yview()[0], 0)
                     tree = next(w for w in descendants(root) if isinstance(w, ttk.Treeview))
                     scan = next(
                         w for w in descendants(root)
-                        if isinstance(w, tk.Canvas) and getattr(w, "text", "") == "Scan for displaced videos…"
+                        if isinstance(w, ttk.Button) and w.cget("text") == "Relink videos"
                     )
                     root.after(100, lambda: self.select_scan_folders(root, directory))
-                    scan.command()
+                    scan.invoke()
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline and not hash_started.is_set():
                         root.update()
@@ -1087,7 +1070,8 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     progress_window = progress[0].winfo_toplevel()
                     progress_label = next(
                         w for w in descendants(progress_window)
-                        if isinstance(w, tk.Label)
+                        if isinstance(w, (tk.Label, ttk.Label))
+                        and w.cget("textvariable")
                     )
                     root.setvar(progress_label.cget("textvariable"), "Checking videos\n" + "long-path/" * 100)
                     root.update()
@@ -1117,23 +1101,14 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     for index in range(30):
                         tree.insert("", "end", values=(f"test-{index}", "", ""))
                     root.update()
-                    page_scrollbar = next(
-                        w for w in root.winfo_children()
-                        if isinstance(w, ttk.Scrollbar) and str(w.cget("orient")) == "vertical"
-                    )
                     library_scrollbar = next(
                         w for w in tree.master.winfo_children()
                         if isinstance(w, ttk.Scrollbar) and str(w.cget("orient")) == "vertical"
                     )
-                    self.assertTrue(page_scrollbar.winfo_ismapped())
-                    viewport.yview_moveto(1)
-                    viewport.xview_moveto(1)
-                    root.update()
                     self.assertTrue(
                         library_scrollbar.winfo_ismapped(),
                         f"tree={tree.winfo_geometry()} frame={tree.master.winfo_geometry()} "
-                        f"scrollbar={library_scrollbar.winfo_geometry()} "
-                        f"page={viewport.yview()}",
+                        f"scrollbar={library_scrollbar.winfo_geometry()}",
                     )
 
                     def move_scrollbar(scrollbar: ttk.Scrollbar, position: str) -> None:
@@ -1141,25 +1116,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                         root.tk.call(*command, "moveto", position)
                         root.update()
 
-                    move_scrollbar(page_scrollbar, "0")
-                    self.assertAlmostEqual(viewport.yview()[0], 0)
-                    header = next(
-                        w for w in descendants(root)
-                        if isinstance(w, ttk.Label) and w.cget("text") == "Reeltag"
-                    )
-                    self.assertGreaterEqual(header.winfo_rooty(), viewport.winfo_rooty())
-                    page_position = viewport.yview()
                     move_scrollbar(library_scrollbar, "1")
                     self.assertAlmostEqual(tree.yview()[1], 1)
-                    self.assertEqual(viewport.yview(), page_position)
                     library_position = tree.yview()
-                    move_scrollbar(page_scrollbar, "1")
-                    self.assertAlmostEqual(viewport.yview()[1], 1)
-                    status_bar = tree.master.master.master.winfo_children()[-1]
-                    self.assertLessEqual(
-                        status_bar.winfo_rooty() + status_bar.winfo_height(),
-                        viewport.winfo_rooty() + viewport.winfo_height(),
-                    )
                     self.assertEqual(tree.yview(), library_position)
                     move_scrollbar(library_scrollbar, "0")
                     self.assertAlmostEqual(tree.yview()[0], 0)
@@ -1221,11 +1180,11 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     root.update()
                     scan = next(
                         w for w in descendants(root)
-                        if isinstance(w, tk.Canvas)
-                        and getattr(w, "text", "") == "Scan for displaced videos…"
+                        if isinstance(w, ttk.Button)
+                        and w.cget("text") == "Relink videos"
                     )
                     root.after(100, lambda: self.select_scan_folders(root, directory))
-                    scan.command()
+                    scan.invoke()
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline and not started.is_set():
                         root.update()

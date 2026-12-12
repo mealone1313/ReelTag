@@ -116,10 +116,13 @@ class LiveTagBridgeTests(unittest.TestCase):
                 socketserver.ThreadingTCPServer(("127.0.0.1", 0), DelayedHandler) as server,
             ):
                 extension = (source_dir.parent / "integrations" / "vlc" / "ReelTags_vlc.lua").read_text()
-                self.assertIn('vlc.net.connect_tcp("127.0.0.1", 47653)', extension)
+                bridge_marker = "request_service(\n        47653,"
+                self.assertIn(bridge_marker, extension)
                 extension_path.write_text(
-                    extension.replace('vlc.net.connect_tcp("127.0.0.1", 47653)',
-                                      f'vlc.net.connect_tcp("127.0.0.1", {server.server_address[1]})')
+                    extension.replace(
+                        bridge_marker,
+                        f"request_service(\n        {server.server_address[1]},",
+                    )
                 )
                 thread = threading.Thread(target=server.serve_forever)
                 thread.start()

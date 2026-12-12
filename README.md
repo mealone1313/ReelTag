@@ -1,69 +1,73 @@
 # Reeltag
 
-Reeltag is a desktop app for organizing a video library with searchable tags.
-It stores video paths and tags in SQLite; it does not move or copy your video
-files.
+<p align="center">
+  <img src="assets/reeltag.png" alt="Reeltag" width="160">
+</p>
+
+Reeltag is a lightweight desktop video library for organizing local media with
+searchable tags. It keeps only video paths, content hashes, and tags in a local
+SQLite database; video files and thumbnail images are never copied into the
+library.
+
+## Highlights
+
+- Search tags with OR, comma-separated terms, or `AND` matching.
+- Filter a library by the parent-folder category of each video.
+- Add, remove, edit, and relink tags when media files move.
+- Generate thumbnails and combined runtimes with FFmpeg.
+- Play the current result set in a supported media player.
+- Save search-result playlists into a running VLC instance.
+- Tag the currently playing local video through a VLC extension.
+- Use theater and electric-dark themes; the selected appearance is saved.
+- Open the main window at 1347×748 on displays that have enough room.
+- Resize the window with fonts, controls, cards, tables, and spacing scaled
+  proportionally from the 1347×748 design layout.
+- Scroll the primary interface vertically or horizontally when the window is
+  smaller than its content, keeping every control reachable.
+- Build portable Windows and macOS packages for use from a USB drive.
+
+## Appearance
+
+The standard theater theme uses backdrop `#2F040E`, mahogany `#4E1B1D`,
+champagne text `#FFFFD3`, gold `#FFB800`, theater pink `#FF69B4`, and
+deep-shadow panels `#120305`.
+
+Dark mode uses deep navy-black `#000510`, blue-black frames `#1F1F2E`,
+light-blue text `#ADD8E6`, electric blue `#00FFFF`, magenta `#FF1493`, and
+deep-sky selection `#00BFFF`. Use **Dark mode** at the bottom of the window to
+switch themes; the choice is saved for the next launch.
+
+The PySide6 frontend uses a separate cinematic preview palette: near-black
+`#0B0B0C` backgrounds, charcoal panels, curtain-red primary actions
+`#C22E2E`, brass `#E2B44B`, and projector-blue accents `#4EA8DE`.
 
 ## Requirements
 
-- Python 3 with Tkinter
-- FFmpeg (`ffmpeg` and `ffprobe`) for video thumbnails and runtime summaries
-- VLC for the live-tagging extension and running-playlist controls
+- Python 3.10 or newer
+- Tkinter for the original frontend, or PySide6 for the optional Qt frontend
+- FFmpeg and `ffprobe` for thumbnails and duration totals
+- VLC for live tagging and running-playlist integration
 
-VLC and FFmpeg are optional for launching the basic app, but their features
-will not be available if they are missing.
+FFmpeg and VLC are optional for the core library workflow. Features that depend
+on unavailable tools are disabled or reported by the app.
 
-## Plug-and-play USB packages
+## Optional PySide6 frontend
 
-Do not copy this source checkout and expect it to run on another computer:
-Python and Tkinter from one operating system cannot be reused on another.
-Instead, build one native package on a Windows computer and one on a Mac:
+An in-development parallel Qt frontend is available without replacing the
+original Tkinter application:
 
-```text
-python -m pip install -r requirements-build.txt
-python build-portable.py --require-ffmpeg --ffmpeg-dir "path/to/portable-ffmpeg"
+```bash
+python3 -m pip install -r requirements-qt.txt
+python3 ReelTagQt.py
 ```
 
-Run the build script on both target operating systems. A Windows build produces
-`Reeltag.exe`; a macOS build produces `Reeltag.app`. Copy each complete generated
-folder from `dist/` to the USB drive. Do not separate the executable from
-`tools/`, the `_internal/` runtime, `ReeltagData/`, or the other files in its
-folder.
+Both frontends use the same database, tags, and local media paths. The Qt
+frontend currently provides library search, thumbnails, tagging, video
+import/removal, playback, running-playlist integration, folder relinking,
+themes, and VLC live tagging. Do not run destructive database actions from both
+windows at the same time.
 
-The package stores its SQLite library in `ReeltagData` on the USB drive. If the
-drive gets a different Windows drive letter or macOS volume name, Reeltag
-reconnects registered videos that remain at the same relative location on the
-USB drive by checking their saved content hashes. Videos stored outside the USB
-drive still require **Scan for displaced videos…** when their host path changes.
-
-For full functionality, the FFmpeg directory must contain portable
-`ffmpeg`/`ffprobe` binaries for the target OS (and their `.dll` or `.dylib`
-dependencies when applicable). Omit `--require-ffmpeg` only when thumbnails and
-runtime totals may be unavailable. Install VLC separately on each computer for
-playback and copy the included `VLC-extension/reeltag.lua` into that computer's
-VLC Lua extensions directory for live tagging.
-
-### What is still required on each computer
-
-- **Windows:** A 64-bit package needs a 64-bit Windows version. Windows SmartScreen
-  may show an unsigned-app warning; installation is not needed. VLC is optional.
-- **macOS:** Build separate Intel and Apple Silicon packages if one universal
-  build is not created. Gatekeeper may require Control-click → Open the first
-  time because the app is not currently signed or notarized. VLC is optional.
-- **Both:** Python and Tkinter are bundled by PyInstaller. The optional FFmpeg
-  tools and their runtime libraries must be supplied as portable binaries, and
-  video-codec support still depends on those tools or the separately installed
-  media player.
-
-The current project cannot produce both native bundles from Linux: Windows
-executables and macOS app bundles must be compiled on matching build machines.
-macOS builds also require `dylibbundler`; the automated workflow installs it
-and embeds FFmpeg's dynamic libraries so Homebrew is not required on the USB
-target computer.
-Use an exFAT-formatted USB drive if the same drive must be writable from both
-Windows and macOS.
-
-## Install
+## Linux installation
 
 From the project directory, run:
 
@@ -71,152 +75,118 @@ From the project directory, run:
 ./install-video-tags.sh
 ```
 
-The installer checks for Tkinter and the optional FFmpeg tools. If either is
-missing, it offers to install the appropriate packages using `apt`, `dnf`,
-`zypper`, or `pacman`; system package installation requires your confirmation
-and may ask for your password. You can decline and install dependencies
-yourself. If your distribution is not detected, install Python 3 with Tkinter
-before running the installer.
+The installer checks for Tkinter and FFmpeg. It can install missing packages with
+`apt`, `dnf`, `zypper`, or `pacman` after confirmation. If VLC is available, the
+installer also installs the live-tagging extension.
 
-The installer places the application in `~/.local/opt/reeltag`, creates a
-desktop-menu entry with a matching Reeltag icon, and installs the VLC tagging
-integration when VLC is detected. Restart VLC after installing its integration.
-Then launch **Reeltag** from the applications menu. To update an existing
-installation, run the installer again from the updated project directory and
-restart Reeltag.
+Reeltag is installed as `~/.local/opt/reeltag/reeltag.py` with a desktop entry
+in the user applications menu. Restart VLC after installation. Run the
+installer again from an updated checkout to update the app and integration.
+When PySide6 is installed, the installer also adds a separate **Reeltag Qt**
+launcher that opens `ReelTagQt.py`; the existing Tkinter launcher remains
+unchanged. If the system has a Desktop folder, the installer also adds a
+clickable **Reeltag Qt** shortcut there. The launcher records startup errors in
+`~/reeltag-launch.log` and shows a desktop notification if startup fails.
 
-FFmpeg provides thumbnail previews; Reeltag streams each generated thumbnail
-directly into memory and does not save thumbnail image files. `ffprobe` is used
-to calculate the total runtime of search results.
+## Portable builds
 
-Reeltag does not copy video contents or save preview images to its database.
-The database does store paths, content hashes, and tags on the computer. Images
-are held in memory while displayed; the operating system may write memory to
-swap, and external media players can have their own caches. Existing videos
-remain wherever you keep them, including on the computer if stored there.
+Build on the target operating system; Windows and macOS packages cannot be
+cross-compiled from Linux.
 
-## Use the library
+```text
+python -m pip install -r requirements-build.txt
+python build-portable.py --require-ffmpeg --ffmpeg-dir "path/to/portable-ffmpeg"
+```
 
-1. Open Reeltag and choose **Add videos to library…**.
-2. Select videos (including `.mov` and `.mkv` files) or choose a current video. Enter tags separated by commas in
-   the tag field, then use **Tag actions** to add or remove them. These actions
-   apply to all selected videos, or to the current video if none are selected.
-   Choose **Edit video tags** to replace the tags on one video; clear the
-   dialog to remove all its tags.
-3. Search tags in the **Search tags** field:
-   - Separate terms with commas to match videos with **any** of the terms.
-   - Join terms with `AND` to require **all** terms. For example:
-     `comedy AND drama`.
-4. Select **Search** or press Enter. Matching videos appear in the results
-   table, with thumbnails when FFmpeg is available. The table shows the result
-   count and combined runtime as well.
-5. Use **Shuffle results** to randomize the current results table, or **Play all
-   displayed videos** to play its contents in the displayed order.
+A Windows build creates `Reeltag.exe`; a macOS build creates `Reeltag.app`.
+Keep the complete generated folder from `dist/` together on the USB drive,
+including `tools/`, `_internal/`, `ReeltagData/`, and
+`VLC-extension/reeltag.lua`.
 
-In the video picker, choose **Browse…** to view the videos and subfolders in a
-folder. Select files and choose **Choose this file** to display only those
-videos, or choose **Choose this folder** to display all its videos.
-Double-click a subfolder to open it. Select videos in the results and choose
-**Remove selected videos** to remove them from the results, or **Clear** to
-empty the results. Type part of a filename in **File name** to filter videos,
-ignoring case. Selections remain selected when filtered out; **Select all**
-applies to the visible results. Clearing the filter shows all videos in the
-folder again.
+The FFmpeg directory must provide the target operating system's `ffmpeg` and
+`ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. VLC is
+installed separately. macOS builds require `dylibbundler` to bundle FFmpeg
+libraries. Tagged Windows and macOS artifacts are also produced by
+`.github/workflows/portable-builds.yml`.
 
-Use **Clear** to clear the search and its imported-video filter. The database
-and tags are stored in `~/.local/share/reeltag/.video-tags.sqlite3` (or
-`$XDG_DATA_HOME/reeltag/.video-tags.sqlite3` when `XDG_DATA_HOME` is set).
+Portable apps store their library in `ReeltagData/`. They can rebase saved USB
+paths after a drive-letter or volume-name change by matching content hashes.
+External videos still require relinking when their host path changes.
 
-Tags are associated with a video's content, not its filename or folder. If you
-rename or move a video, choose the file at its new location with **Add videos
-to library…**. Reeltag matches its content hash, carries over the tags, and
-updates the library path. If the file's contents have changed, Reeltag treats
-it as a different video.
+## Library workflow
 
-To reconnect moved videos and add new videos, choose **Scan for
-displaced videos…**, use **Browse files…** to select individual MP4, MOV, or MKV videos
-and/or **Add folder…** to choose folders. In the folder browser, use Ctrl or
-Shift to select multiple folders, then choose **Add selected folders**; use
-**Add current folder** to queue the folder you are browsing. Choose **Scan
-folders** to start. Use **Remove selected** to remove entries from the queue.
-Reeltag scans only `.mp4`, `.mov`, and `.mkv` files (case-insensitively, including
-`.MOV` and `.MKV`) among the selected
-videos and in the selected folders and their
-subfolders in the background, without following symbolic links found inside
-them. The scan runs only when requested; it does not
-run at startup. Choose folders that contain the videos' new locations. Large
-folders and videos can take time to scan.
+1. Choose **Add videos** and select video files or browse a folder.
+2. Select videos and use **Tag actions** to add or remove comma-separated tags.
+   **Edit video tags** replaces the tags for one video.
+3. Enter tags in **Search tags**:
+   - Commas match any term.
+   - `AND` requires every joined term, for example `comedy AND drama`.
+   - **Search category** scopes results and tag suggestions to immediate
+     parent-folder names.
+4. Choose **Search** or press Enter. The results show thumbnails, count, and
+   combined runtime when FFmpeg is available.
+5. Use **Shuffle**, **Play all**, or **Add to playlist**.
 
-While scanning, a progress window shows folder discovery followed by the
-number of video files checked. You can cancel; the current file finishes
-first, and any videos already reconnected or added remain in the library.
+Choose **Relink videos** to reconnect moved files or add unregistered videos.
+Scans support `.mp4`, `.mov`, and `.mkv` case-insensitively and do not follow
+symbolic links. Missing entries retain their tags when a content-hash match is
+found. A moved file with no saved hash cannot be matched automatically.
 
-Matching missing entries are updated with their tags preserved. Previously
-unregistered files are added with their content hashes. Duplicate content whose
-existing path still exists, and files whose new path conflicts with another
-entry, are left alone. After the scan, the results list
-shows only entries still missing or inaccessible, with their saved paths, tags,
-and location status. An inaccessible path may mean a drive is disconnected or
-access is denied, rather than that a file has moved.
+## VLC live tagging
 
-**Missing; no hash** means an older entry has no saved content hash and cannot
-be matched automatically. Keep your database backup and add the relocated
-video as a new entry, then copy its tags from the missing entry.
+Keep Reeltag open while VLC is playing a local video:
 
-Reeltag opens its windows sized for their controls when the screen allows.
-On smaller displays or after resizing a window, use the page scrollbars to
-reach any controls that do not fit. The results list and picker lists have
-their own vertical scrollbars. Each scrollbar's draggable thumb reflects the
-visible fraction of its content, with a minimum size for usability.
+- Native/RPM VLC: restart VLC, then open **Tools → Plugins and extensions →
+  Extensions → Reeltag**.
+- VLC Flatpak: the installer places the extension in the Flatpak data
+  directory. The Flatpak must have network permission for the local bridge.
 
-Old versions may have left saved thumbnails in `.video-tags-thumbnails`
-directories; the current version neither uses nor removes those existing files.
+**Save tags** replaces the current video's tags, while an empty value removes
+all tags. Use **Reload tags** to discard unsaved edits and load the latest saved
+tags. To update the extension, rerun the installer and restart both VLC and
+Reeltag.
 
-## Live tagging
+For **Add to playlist**, VLC or VLC (Flatpak) must already expose an accessible
+running playlist. If no running playlist is available, use **Play all** first.
 
-Keep Reeltag open while tagging so the player can send tags to its local
-tagging bridge. The extension loads the currently playing video's existing
-tags into its text field, or leaves it empty for an untagged video. Edit tags
-separated by commas and choose **Save tags**; removing a tag from the field
-removes it from the video, and saving an empty field removes all tags. The
-field reloads when playback changes to another video; use **Reload tags** to
-discard unsaved edits and retrieve the latest tags.
+## Data and privacy
 
-- **VLC (RPM/native):** Restart VLC, then open **Tools → Plugins and extensions
-  → Extensions → Reeltag**.
-- **VLC Flatpak:** The installer places the extension in the Flatpak's VLC data
-  directory. Restart VLC and open the same Extensions menu. The Flatpak needs
-  network access to connect to Reeltag's local bridge.
-Live tagging currently supports local video files.
-After updating Reeltag, run the installer again and restart VLC to update the
-extension. Restart Reeltag as well so the updated bridge is available.
-If VLC cannot connect, check that Reeltag is open and that its status bar says
-the live tag bridge is ready. If the bridge is unavailable, the status bar
-shows the error; close another Reeltag instance using the bridge or resolve the
-reported port conflict. For VLC Flatpak, also check its network permission.
+The normal Linux database is stored at:
 
-## Add results to a running playlist
+```text
+~/.local/share/reeltag/.video-tags.sqlite3
+```
 
-Choose **VLC** or **VLC (Flatpak)** in the media-player selector, then select
-**Add results to playlist**. Reeltag appends the current results to an
-accessible running VLC playlist and skips videos already present. This action
-does not start another player instance. If Reeltag cannot access the running
-playlist, use **Play all displayed videos** to start playback through Reeltag
-first, then try adding results again.
+`$XDG_DATA_HOME/reeltag/.video-tags.sqlite3` is used when `XDG_DATA_HOME` is
+set. Windows, macOS, and portable builds use their platform-specific app-data
+directories.
 
-## Project files
+The database stores paths, SHA-256 hashes, and tags. Reeltag does not copy media
+contents or persist thumbnails. External players and operating systems may
+maintain their own caches.
 
-- `ReelTag.py` — desktop application, database, search, and player
-  integration
-- `assets/` — app icon (`reeltag.png`), Windows icon, and editable SVG artwork
-- `integrations/vlc/` — VLC live-tagging script
-- `install-video-tags.sh` — user-level installer
-- `tests/` — Python and VLC integration tests
-- `tags and thumbnails/.video-tags.sqlite3` — older library recovery copy;
-  it is not automatically synchronized with the active library
+## Project structure
 
-Run the tests from the project directory with:
+- `ReelTag.py` — desktop application, database, search, and player integration
+- `ReelTagQt.py` — optional parallel PySide6 desktop frontend
+- `launch-reeltag-qt.sh` — Linux Qt launcher with error notification/logging
+- `requirements-qt.txt` — optional Qt frontend dependency
+- `assets/` — source and platform-specific application icons
+- `integrations/vlc/` — VLC live-tagging extension
+- `build-portable.py` — native portable-package builder
+- `install-video-tags.sh` — Linux user installer
+- `tests/` — Python and Lua integration tests
+
+## Development
+
+Run the required validation from the repository root:
 
 ```bash
 python3 -m unittest discover -s tests
+python3 -m py_compile ReelTag.py ReelTagQt.py build-portable.py tests/*.py
+bash -n install-video-tags.sh
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for focused contribution, testing, and
+AI-assisted review requirements. Report suspected vulnerabilities privately as
+described in [SECURITY.md](SECURITY.md).

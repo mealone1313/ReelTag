@@ -3,32 +3,35 @@ set -euo pipefail
 
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 app_dir="$HOME/.local/opt/reeltag"
-desktop_dir="$HOME/.local/share/applications"
-icon_dir="$HOME/.local/share/icons/hicolor/256x256/apps"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+desktop_dir="$data_dir/applications"
+icon_dir="$data_dir/icons/hicolor/256x256/apps"
+desktop_shortcut_dir="$HOME/Desktop"
+if command -v xdg-user-dir >/dev/null 2>&1; then
+  desktop_shortcut_dir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+  if [[ -z "$desktop_shortcut_dir" ]]; then
+    desktop_shortcut_dir="$HOME/Desktop"
+  fi
+fi
 native_vlc_extension_installed=0
 flatpak_vlc_extension_installed=0
+qt_frontend_available=0
 
 install_vlc_extension() {
   local extension_dir="$1"
   local extension_source="$source_dir/integrations/vlc/ReelTags_vlc.lua"
   if [[ ! -f "$extension_source" ]]; then
-    extension_source="$source_dir/ReelTags_vlc.lua"
+    printf 'Missing VLC extension: %s\n' "$extension_source" >&2
+    exit 1
   fi
   mkdir -p "$extension_dir"
-  if [[ ! -f "$extension_source" ]]; then
-    extension_source="$source_dir/Reeltags_vlc.lua"
-  fi
-  if [[ ! -f "$extension_source" ]]; then
-    extension_source="$source_dir/video_tags_vlc.lua"
-  fi
   install -m 644 "$extension_source" "$extension_dir/reeltag.lua"
   rm -f "$extension_dir/reelag.lua" "$extension_dir/video_tags.lua"
 }
 
 show_missing_dependency_help() {
   if (( missing_tkinter )); then
-    printf '%s\n' "Reeltag needs Python 3 with Tkinter to launch."
+    printf '%s\n' "The original Reeltag frontend needs Python 3 with Tkinter."
   fi
   if (( missing_ffmpeg )); then
     printf '%s\n' \
@@ -77,6 +80,10 @@ fi
 missing_ffmpeg=0
 if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
   missing_ffmpeg=1
+fi
+if command -v python3 >/dev/null 2>&1 &&
+  python3 -c 'import PySide6' >/dev/null 2>&1; then
+  qt_frontend_available=1
 fi
 
 if (( missing_tkinter || missing_ffmpeg )); then
@@ -132,34 +139,52 @@ if (( missing_tkinter || missing_ffmpeg )); then
   fi
 fi
 
-if ! python3 -c 'import tkinter' >/dev/null 2>&1; then
-  printf '%s\n' "Tkinter is required but is not installed."
+if (( missing_tkinter && !qt_frontend_available )); then
+  printf '%s\n' "Tkinter or PySide6 is required but neither is installed."
   exit 1
 fi
 
-mkdir -p "$app_dir" "$desktop_dir" "$icon_dir"
+mkdir -p "$app_dir/assets" "$desktop_dir" "$icon_dir"
 app_source="$source_dir/ReelTag.py"
 if [[ ! -f "$app_source" ]]; then
-  app_source="$source_dir/video_tags_app.py"
+  printf 'Missing application source: %s\n' "$app_source" >&2
+  exit 1
 fi
-install -m 755 "$app_source" "$app_dir/reeltag.py"
+install -m 755 "$app_source" "$app_dir/ReelTag.py"
+if (( !missing_tkinter )); then
+  install -m 755 "$app_source" "$app_dir/reeltag.py"
+fi
+if (( qt_frontend_available )); then
+  qt_app_source="$source_dir/ReelTagQt.py"
+  if [[ ! -f "$qt_app_source" ]]; then
+    printf 'Missing Qt application source: %s\n' "$qt_app_source" >&2
+    exit 1
+  fi
+  install -m 755 "$qt_app_source" "$app_dir/ReelTagQt.py"
+  install -m 755 "$source_dir/launch-reeltag-qt.sh" \
+    "$app_dir/launch-reeltag-qt.sh"
+fi
+install -m 644 "$source_dir/assets/reeltag.png" "$app_dir/assets/reeltag.png"
 install -m 644 "$source_dir/assets/reeltag.png" "$icon_dir/reeltag.png"
 
-if command -v vlc >/dev/null 2>&1; then
-  extension_dir="$data_dir/vlc/lua/extensions"
+extension_dir="$data_dir/vlc/lua/extensions"
+if command -v vlc >/dev/null 2>&1 || [[ -d "$extension_dir" ]]; then
   install_vlc_extension "$extension_dir"
   native_vlc_extension_installed=1
 fi
 
-if command -v flatpak >/dev/null 2>&1 &&
-  flatpak list --app --columns=application 2>/dev/null |
-    grep -Fxq 'org.videolan.VLC'; then
-  extension_dir="$HOME/.var/app/org.videolan.VLC/data/vlc/lua/extensions"
+extension_dir="$HOME/.var/app/org.videolan.VLC/data/vlc/lua/extensions"
+if [[ -d "$extension_dir" ]] ||
+  { command -v flatpak >/dev/null 2>&1 &&
+    flatpak list --app --columns=application 2>/dev/null |
+      grep -Fxq 'org.videolan.VLC'; }; then
   install_vlc_extension "$extension_dir"
   flatpak_vlc_extension_installed=1
 fi
 
-cat >"$desktop_dir/reeltag.desktop" <<EOF
+rm -f "$desktop_dir/reeltag.desktop"
+if (( !missing_tkinter )); then
+  cat >"$desktop_dir/reeltag.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Reeltag
@@ -170,10 +195,48 @@ Terminal=false
 Categories=AudioVideo;Video;
 StartupWMClass=Reeltag
 EOF
-chmod 644 "$desktop_dir/reeltag.desktop"
+  chmod 644 "$desktop_dir/reeltag.desktop"
+fi
+rm -f "$desktop_dir/reeltag-qt.desktop"
+if (( qt_frontend_available )); then
+  cat >"$desktop_dir/reeltag-qt.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Reeltag Qt
+Comment=Organize local videos with searchable tags using PySide6
+TryExec=$app_dir/launch-reeltag-qt.sh
+Exec=$app_dir/launch-reeltag-qt.sh
+Path=$app_dir
+Icon=$icon_dir/reeltag.png
+Terminal=false
+Categories=AudioVideo;Video;
+SingleMainWindow=true
+StartupNotify=true
+StartupWMClass=ReelTagQt
+EOF
+  chmod 644 "$desktop_dir/reeltag-qt.desktop"
+  if [[ -d "$desktop_shortcut_dir" ]]; then
+    install -m 755 "$desktop_dir/reeltag-qt.desktop" \
+      "$desktop_shortcut_dir/Reeltag Qt.desktop"
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$desktop_shortcut_dir/Reeltag Qt.desktop" \
+        metadata::trusted true >/dev/null 2>&1 || true
+    fi
+  fi
+fi
 rm -f "$desktop_dir/reelag.desktop" "$desktop_dir/video-tags.desktop"
 
 printf 'Installed. Search for "Reeltag" in your applications menu.\n'
+if (( qt_frontend_available )); then
+  printf '%s\n' 'Installed a separate "Reeltag Qt" launcher for the PySide6 frontend.'
+  if [[ -f "$desktop_shortcut_dir/Reeltag Qt.desktop" ]]; then
+    printf '%s\n' 'Installed the "Reeltag Qt" icon on the Desktop.'
+  fi
+else
+  printf '%s\n' \
+    'PySide6 was not found, so the Reeltag Qt launcher was not installed.' \
+    'Install it with: python3 -m pip install -r requirements-qt.txt'
+fi
 if ! command -v ffmpeg >/dev/null 2>&1; then
   printf '%s\n' \
     'Video thumbnail previews need ffmpeg, which was not found.' \
@@ -193,4 +256,7 @@ if (( !native_vlc_extension_installed && !flatpak_vlc_extension_installed )); th
   printf '%s\n' \
     'VLC was not detected, so its extension was not installed.' \
     'Install VLC and run this installer again to add the extension.'
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
 fi

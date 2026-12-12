@@ -26,6 +26,11 @@ jobs:
         run: |
           python -m unittest discover -s tests
 
+      - name: Check Python and installer syntax
+        run: |
+          python -m py_compile ReelTag.py ReelTagQt.py build-portable.py tests/*.py
+          bash -n install-video-tags.sh
+
   build:
     name: Build ${{ matrix.name }}
     needs: test

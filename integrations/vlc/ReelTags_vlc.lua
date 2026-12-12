@@ -48,38 +48,41 @@ local function current_uri()
     return uri
 end
 
-local function wait_for_socket(fd, event)
-    local events = { [fd] = event }
+local function wait_for_read(fd)
+    local events = { [fd] = vlc.net.POLLIN }
     local ok, count = pcall(vlc.net.poll, events)
-    return ok and count > 0 and math.floor(events[fd] / event) % 2 == 1
+    local flags = events[fd]
+    return ok and count > 0 and type(flags) == "number"
+        and math.floor(flags / vlc.net.POLLIN) % 2 == 1
 end
 
-local function request_bridge(request)
-    local fd = vlc.net.connect_tcp("127.0.0.1", 47653)
+local function request_service(port, request, unavailable_message)
+    local fd = vlc.net.connect_tcp("127.0.0.1", port)
     if not fd or fd < 0 then
-        return nil, "Open the Reeltag app, then try again."
+        return nil, unavailable_message
     end
     request = request .. "\n"
     local sent = 0
     while sent < #request do
-        if not wait_for_socket(fd, vlc.net.POLLOUT) then
+        local ok, count = pcall(
+            vlc.net.send, fd, string.sub(request, sent + 1)
+        )
+        if not ok or not count or count <= 0 then
             vlc.net.close(fd)
-            return nil, "Could not send request to Reeltag."
-        end
-        local count = vlc.net.send(fd, string.sub(request, sent + 1))
-        if not count or count <= 0 then
-            vlc.net.close(fd)
-            return nil, "Could not send request to Reeltag."
+            if sent == 0 then
+                return nil, unavailable_message
+            end
+            return nil, "Could not send request."
         end
         sent = sent + count
     end
     local response = ""
     while not string.find(response, "\n", 1, true) and #response <= 1048576 do
-        if not wait_for_socket(fd, vlc.net.POLLIN) then
+        if not wait_for_read(fd) then
             break
         end
-        local chunk = vlc.net.recv(fd, 4096)
-        if not chunk or chunk == "" then
+        local ok, chunk = pcall(vlc.net.recv, fd, 4096)
+        if not ok or not chunk or chunk == "" then
             break
         end
         response = response .. chunk
@@ -94,6 +97,14 @@ local function request_bridge(request)
         return nil, "Error: " .. string.sub(response, 7)
     end
     return response
+end
+
+local function request_bridge(request)
+    return request_service(
+        47653,
+        request,
+        "Open the Reeltag app, then try again."
+    )
 end
 
 local function load_tags()

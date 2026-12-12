@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Desktop video tag manager using a per-user SQLite database."""
 
-import hashlib
 import base64
+import hashlib
 import json
 import math
 import os
@@ -23,9 +23,8 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
-from urllib.parse import quote, unquote, urlsplit
-from urllib.parse import urlencode
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from pathlib import Path
 from collections.abc import Callable, Iterable
@@ -74,6 +73,7 @@ def default_data_directory() -> Path:
 DATA_DIR = default_data_directory()
 DB_DIR = DATA_DIR
 DB_PATH = DB_DIR / ".video-tags.sqlite3"
+THEME_PREFERENCES_FILE = ".reeltag-theme.json"
 TAG_BRIDGE_HOST = "127.0.0.1"
 TAG_BRIDGE_PORT = 47653
 VLC_HTTP_PORTS = {"VLC": 42153, "VLC (Flatpak)": 42154}
@@ -94,6 +94,44 @@ VIDEO_EXTENSIONS = {
     ".mp4", ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".vob", ".webm", ".wmv",
 }
 SCAN_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv"}
+MAIN_WINDOW_SIZE = (1347, 748)
+
+
+def load_dark_mode_preference() -> bool:
+    preferences_path = DB_DIR / THEME_PREFERENCES_FILE
+    try:
+        preferences = json.loads(preferences_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, json.JSONDecodeError, UnicodeError) as error:
+        raise RuntimeError(
+            f"Could not read the saved appearance preference: {error}"
+        ) from error
+    if not isinstance(preferences, dict):
+        raise RuntimeError(
+            "Could not read the saved appearance preference: expected a JSON object."
+        )
+    return preferences.get("dark_mode") is True
+
+
+def save_dark_mode_preference(enabled: bool) -> None:
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    preferences_path = DB_DIR / THEME_PREFERENCES_FILE
+    temporary_path = preferences_path.with_suffix(".tmp")
+    try:
+        temporary_path.write_text(
+            json.dumps({"dark_mode": enabled}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary_path.replace(preferences_path)
+    except OSError as error:
+        try:
+            temporary_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise RuntimeError(
+            f"Could not save the appearance preference: {error}"
+        ) from error
 
 
 def connect_database(db_path: Path = DB_PATH) -> sqlite3.Connection:
@@ -107,7 +145,7 @@ def initialize_database(db_path: Path = DB_PATH) -> None:
         DB_DIR.mkdir(parents=True, exist_ok=True)
     else:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS videos (
@@ -222,7 +260,7 @@ def register_video(db_path: Path, video_path: str) -> str:
         raise FileNotFoundError(f"Video file not found: {resolved_path}")
     file_hash = hash_video_file(resolved_path)
 
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection, connection:
         existing = connection.execute(
             "SELECT path FROM videos WHERE file_hash = ?",
             (file_hash,),
@@ -576,7 +614,7 @@ def add_tags_to_videos(
         raise ValueError("Enter at least one tag.")
 
     normalized_paths = [register_video(db_path, path) for path in video_paths]
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.executemany(
             "INSERT INTO videos(path) VALUES (?) ON CONFLICT(path) DO NOTHING",
             [(video_path,) for video_path in normalized_paths],
@@ -606,7 +644,7 @@ def remove_video_tags(db_path: Path, video_paths: list[str], tags: list[str]) ->
     normalized_paths = [
         str(Path(video_path).expanduser().resolve()) for video_path in video_paths
     ]
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection, connection:
         cursor = connection.executemany(
             """
             DELETE FROM video_tags
@@ -657,7 +695,7 @@ def remove_videos_from_library(db_path: Path, video_paths: list[str]) -> int:
     normalized_paths = [
         str(Path(video_path).expanduser().resolve()) for video_path in video_paths
     ]
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection, connection:
         cursor = connection.executemany(
             "DELETE FROM videos WHERE path = ?",
             [(video_path,) for video_path in normalized_paths],
@@ -719,6 +757,11 @@ def parse_search_query(query: str) -> list[list[str]]:
     return groups
 
 
+def get_video_category(video_path: str) -> str:
+    parent = Path(video_path).expanduser().parent
+    return parent.name or parent.anchor or str(parent)
+
+
 class LiveTagRequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         try:
@@ -768,7 +811,22 @@ class LiveTagBridge(socketserver.ThreadingTCPServer):
         self.tagged_callback: Callable[[str], None] | None = None
 
 
-def search_videos(db_path: Path, query: str = "") -> list[tuple[str, str]]:
+def filter_videos_by_category(
+    videos: list[tuple[str, str]], category: str = ""
+) -> list[tuple[str, str]]:
+    normalized_category = category.strip().casefold()
+    if not normalized_category:
+        return videos
+    return [
+        (path, tags)
+        for path, tags in videos
+        if normalized_category in get_video_category(path).casefold()
+    ]
+
+
+def search_videos(
+    db_path: Path, query: str = "", category: str = ""
+) -> list[tuple[str, str]]:
     search_groups = parse_search_query(query)
     match_conditions = []
     parameters = []
@@ -788,7 +846,7 @@ def search_videos(db_path: Path, query: str = "") -> list[tuple[str, str]]:
             parameters.append(term)
         match_conditions.append("(" + " AND ".join(term_conditions) + ")")
     where_clause = " OR ".join(match_conditions) or "1"
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection:
         rows = connection.execute(
             f"""
             SELECT v.path, (
@@ -806,11 +864,39 @@ def search_videos(db_path: Path, query: str = "") -> list[tuple[str, str]]:
             """,
             parameters,
         )
-        return [(path, tags or "") for path, tags in rows.fetchall()]
+        videos = [(path, tags or "") for path, tags in rows.fetchall()]
+        return filter_videos_by_category(videos, category)
+
+
+def get_video_categories(db_path: Path) -> list[str]:
+    with closing(connect_database(db_path)) as connection:
+        categories_by_name = {}
+        for (path,) in connection.execute("SELECT path FROM videos"):
+            category = get_video_category(path)
+            categories_by_name.setdefault(category.casefold(), category)
+    return sorted(categories_by_name.values(), key=str.casefold)
+
+
+def get_category_tags(db_path: Path, category: str = "") -> list[str]:
+    normalized_category = category.strip().casefold()
+    tags_by_name = {}
+    with closing(connect_database(db_path)) as connection:
+        rows = connection.execute(
+            "SELECT videos.path, video_tags.tag "
+            "FROM videos JOIN video_tags ON video_tags.video_path = videos.path"
+        )
+        for path, tag in rows:
+            if (
+                normalized_category
+                and normalized_category not in get_video_category(path).casefold()
+            ):
+                continue
+            tags_by_name.setdefault(tag.casefold(), tag)
+    return sorted(tags_by_name.values(), key=str.casefold)
 
 
 def get_library_video_count(db_path: Path) -> int:
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection:
         (count,) = connection.execute("SELECT COUNT(*) FROM videos").fetchone()
         return count
 
@@ -851,7 +937,7 @@ def get_videos_by_paths(
     if not normalized_paths:
         return []
 
-    with connect_database(db_path) as connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute(
             "CREATE TEMP TABLE selected_video_paths "
             "(path TEXT PRIMARY KEY, position INTEGER NOT NULL)"
@@ -1188,33 +1274,379 @@ def replace_vlc_playlist(
 def main() -> None:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog, ttk
-    import tkinter.font as tkfont
 
-    palette = {
-        "background": "#251e1d",
-        "surface": "#332624",
-        "surface_active": "#4b3029",
-        "field": "#1d1716",
-        "foreground": "#ffe0b5",
-        "muted": "#d0a982",
-        "accent": "#eb8f42",
-        "accent_active": "#d97832",
-        "border": "#704238",
-        "selection": "#69241d",
+    light_palette = {
+        "background": "#2F040E",
+        "surface": "#4E1B1D",
+        "surface_active": "#6B3338",
+        "field": "#120305",
+        "foreground": "#FFFFD3",
+        "muted": "#FFFFD3",
+        "accent": "#FFB800",
+        "accent_active": "#E69A3E",
+        "accent_hover": "#FFC426",
+        "secondary": "#FF69B4",
+        "highlight": "#FFD700",
+        "button_hover": "#5E2722",
+        "border": "#6B3338",
+        "selection": "#FF69B4",
+        "success": "#FFD800",
+        "success_surface": "#442C19",
+        "warning": "#FFDA7F",
+        "warning_surface": "#3A0F17",
+        "primary_foreground": "#120305",
+        "selection_foreground": "#120305",
     }
+    dark_palette = {
+        "background": "#000510",
+        "surface": "#1F1F2E",
+        "surface_active": "#263A4E",
+        "field": "#0A0A0A",
+        "foreground": "#ADD8E6",
+        "muted": "#ADD8E6",
+        "accent": "#00FFFF",
+        "accent_active": "#00BFFF",
+        "accent_hover": "#59FFFF",
+        "secondary": "#FF1493",
+        "highlight": "#FF1493",
+        "button_hover": "#2A3448",
+        "border": "#31516B",
+        "selection": "#00BFFF",
+        "success": "#00FFFF",
+        "success_surface": "#102B3A",
+        "warning": "#FF69B4",
+        "warning_surface": "#301526",
+        "primary_foreground": "#000510",
+        "selection_foreground": "#000510",
+    }
+    try:
+        dark_mode_enabled = load_dark_mode_preference()
+        appearance_error = ""
+    except RuntimeError as error:
+        dark_mode_enabled = False
+        appearance_error = str(error)
+    palette = dict(dark_palette if dark_mode_enabled else light_palette)
+
+    def configure_app_styles(style: ttk.Style, scale: float = 1.0) -> None:
+        def point_size(size: int) -> int:
+            return max(1, round((size - 2) * scale))
+
+        def pixels(size: int) -> int:
+            return max(1, round(size * scale))
+
+        def padding(horizontal: int, vertical: int) -> tuple[int, int]:
+            return pixels(horizontal), pixels(vertical)
+
+        style.configure(
+            ".",
+            background=palette["background"],
+            foreground=palette["foreground"],
+            font=("Sans", point_size(10)),
+        )
+        style.configure("TFrame", background=palette["background"])
+        style.configure(
+            "Surface.TFrame", background=palette["surface"], relief="flat"
+        )
+        style.configure(
+            "Sidebar.TFrame", background=palette["surface"], relief="flat"
+        )
+        style.configure(
+            "Card.TFrame",
+            background=palette["surface"],
+            bordercolor=palette["border"],
+            borderwidth=1,
+            relief="solid",
+        )
+        style.configure("CardInner.TFrame", background=palette["surface"])
+        style.configure(
+            "TLabel",
+            background=palette["background"],
+            foreground=palette["foreground"],
+        )
+        style.configure(
+            "Muted.TLabel",
+            background=palette["background"],
+            foreground=palette["muted"],
+        )
+        style.configure(
+            "Title.TLabel",
+            background=palette["background"],
+            foreground=palette["foreground"],
+            font=("Sans", point_size(24), "bold"),
+        )
+        style.configure(
+            "PageTitle.TLabel",
+            background=palette["background"],
+            foreground=palette["foreground"],
+            font=("Sans", point_size(23), "bold"),
+        )
+        style.configure(
+            "CardTitle.TLabel",
+            background=palette["surface"],
+            foreground=palette["foreground"],
+            font=("Sans", point_size(11), "bold"),
+        )
+        style.configure(
+            "CardMuted.TLabel",
+            background=palette["surface"],
+            foreground=palette["muted"],
+        )
+        style.configure(
+            "Brand.TLabel",
+            background=palette["surface"],
+            foreground=palette["foreground"],
+            font=("Sans", point_size(18), "bold"),
+        )
+        style.configure(
+            "BrandMark.TLabel",
+            background=palette["accent"],
+            foreground=palette["primary_foreground"],
+            font=("Sans", point_size(10), "bold"),
+            anchor="center",
+            padding=padding(7, 5),
+        )
+        style.configure(
+            "LibraryBadge.TLabel",
+            background=palette["field"],
+            foreground=palette["muted"],
+            bordercolor=palette["border"],
+            borderwidth=1,
+            relief="solid",
+            padding=padding(10, 7),
+            font=("Sans", point_size(10), "bold"),
+        )
+        style.configure(
+            "StatusBadge.TLabel",
+            background=palette["success_surface"],
+            foreground=palette["success"],
+            padding=padding(8, 4),
+            font=("Sans", point_size(10), "bold"),
+        )
+        style.configure(
+            "WarningBadge.TLabel",
+            background=palette["warning_surface"],
+            foreground=palette["warning"],
+            padding=padding(8, 4),
+            font=("Sans", point_size(10), "bold"),
+        )
+        style.configure(
+            "TButton",
+            background=palette["surface_active"],
+            foreground=palette["foreground"],
+            bordercolor=palette["border"],
+            padding=padding(12, 6),
+            relief="flat",
+            borderwidth=1,
+            focusthickness=1,
+            focuscolor=palette["accent"],
+            font=("Sans", point_size(10), "bold"),
+        )
+        style.map(
+            "TButton",
+            background=[
+                ("disabled", palette["field"]),
+                ("pressed", palette["accent_active"]),
+                ("active", palette["button_hover"]),
+            ],
+            foreground=[
+                ("disabled", palette["muted"]),
+                ("pressed", palette["primary_foreground"]),
+                ("active", palette["foreground"]),
+            ],
+            bordercolor=[
+                ("focus", palette["accent"]),
+                ("disabled", palette["border"]),
+            ],
+        )
+        style.configure(
+            "Primary.TButton",
+            background=palette["accent"],
+            foreground=palette["primary_foreground"],
+            bordercolor=palette["accent"],
+            font=("Sans", point_size(10), "bold"),
+        )
+        style.map(
+            "Primary.TButton",
+            background=[
+                ("disabled", palette["surface_active"]),
+                ("pressed", palette["accent_active"]),
+                ("active", palette["accent_hover"]),
+            ],
+            foreground=[
+                ("disabled", palette["muted"]),
+                ("active", palette["primary_foreground"]),
+            ],
+        )
+        style.configure(
+            "Compact.TButton",
+            padding=padding(8, 4),
+            font=("Sans", point_size(10)),
+        )
+        style.configure(
+            "Nav.TButton",
+            background=palette["surface"],
+            foreground=palette["muted"],
+            bordercolor=palette["surface"],
+            font=("Sans", point_size(10), "bold"),
+            padding=padding(12, 9),
+            anchor="w",
+        )
+        style.map(
+            "Nav.TButton",
+            background=[
+                ("pressed", palette["selection"]),
+                ("active", palette["surface_active"]),
+            ],
+            foreground=[
+                ("pressed", palette["foreground"]),
+                ("active", palette["foreground"]),
+            ],
+        )
+        style.configure(
+            "NavSelected.TButton",
+            background=palette["surface_active"],
+            foreground=palette["foreground"],
+            bordercolor=palette["border"],
+            borderwidth=1,
+            relief="solid",
+            font=("Sans", point_size(10), "bold"),
+            padding=padding(12, 9),
+            anchor="w",
+        )
+        style.map(
+            "NavSelected.TButton",
+            background=[
+                ("pressed", palette["selection"]),
+                ("active", palette["selection"]),
+            ],
+        )
+        style.configure(
+            "TEntry",
+            fieldbackground=palette["field"],
+            foreground=palette["foreground"],
+            insertcolor=palette["foreground"],
+            bordercolor=palette["border"],
+            borderwidth=1,
+            lightcolor=palette["border"],
+            darkcolor=palette["border"],
+            padding=pixels(8),
+        )
+        style.map(
+            "TEntry",
+            bordercolor=[
+                ("focus", palette["accent"]),
+                ("disabled", palette["border"]),
+            ],
+        )
+        style.configure(
+            "TCombobox",
+            fieldbackground=palette["field"],
+            background=palette["surface_active"],
+            foreground=palette["foreground"],
+            arrowcolor=palette["accent"],
+            bordercolor=palette["border"],
+            borderwidth=1,
+            padding=pixels(6),
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", palette["field"])],
+            foreground=[("readonly", palette["foreground"])],
+            selectbackground=[("readonly", palette["field"])],
+            selectforeground=[("readonly", palette["foreground"])],
+            bordercolor=[("focus", palette["accent"])],
+        )
+        style.configure(
+            "Treeview",
+            background=palette["surface"],
+            fieldbackground=palette["surface"],
+            foreground=palette["foreground"],
+            bordercolor=palette["border"],
+            rowheight=pixels(58),
+            relief="flat",
+        )
+        style.configure(
+            "Picker.Treeview",
+            background=palette["surface"],
+            fieldbackground=palette["surface"],
+            foreground=palette["foreground"],
+            bordercolor=palette["border"],
+            rowheight=pixels(58),
+            relief="flat",
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", palette["selection"])],
+            foreground=[("selected", palette["selection_foreground"])],
+        )
+        style.map(
+            "Picker.Treeview",
+            background=[("selected", palette["selection"])],
+            foreground=[("selected", palette["selection_foreground"])],
+        )
+        style.configure(
+            "Treeview.Heading",
+            background=palette["field"],
+            foreground=palette["muted"],
+            bordercolor=palette["border"],
+            padding=padding(10, 9),
+            font=("Sans", point_size(9), "bold"),
+        )
+        style.map(
+            "Treeview.Heading",
+            background=[("active", palette["surface_active"])],
+            foreground=[("active", palette["foreground"])],
+        )
+        style.configure(
+            "Vertical.TScrollbar",
+            background=palette["surface_active"],
+            troughcolor=palette["background"],
+            bordercolor=palette["background"],
+            arrowcolor=palette["muted"],
+        )
+        style.configure(
+            "Horizontal.TScrollbar",
+            background=palette["surface_active"],
+            troughcolor=palette["background"],
+            bordercolor=palette["background"],
+            arrowcolor=palette["muted"],
+        )
+        style.configure(
+            "TCheckbutton",
+            background=palette["background"],
+            foreground=palette["foreground"],
+            indicatorcolor=palette["surface"],
+            indicatorbackground=palette["surface"],
+            padding=padding(8, 5),
+        )
+        style.map(
+            "TCheckbutton",
+            background=[("active", palette["surface_active"])],
+            foreground=[("active", palette["foreground"])],
+            indicatorbackground=[
+                ("selected", palette["accent"]),
+                ("active", palette["surface_active"]),
+            ],
+            indicatorcolor=[("selected", palette["primary_foreground"])],
+        )
 
     def size_window(
         window: tk.Tk | tk.Toplevel,
         preferred: tuple[int, int],
         minimum: tuple[int, int],
         content_size: tuple[int, int] | None = None,
+        screen_margin: int = 80,
+        fit_content: bool = True,
     ) -> None:
         window.update_idletasks()
-        available_width = max(1, window.winfo_screenwidth() - 80)
-        available_height = max(1, window.winfo_screenheight() - 80)
-        requested_width, requested_height = content_size or (
-            window.winfo_reqwidth(), window.winfo_reqheight()
-        )
+        available_width = max(1, window.winfo_screenwidth() - screen_margin)
+        available_height = max(1, window.winfo_screenheight() - screen_margin)
+        if fit_content:
+            requested_width, requested_height = content_size or (
+                window.winfo_reqwidth(), window.winfo_reqheight()
+            )
+        else:
+            requested_width, requested_height = preferred
         width = min(max(preferred[0], requested_width), available_width)
         height = min(max(preferred[1], requested_height), available_height)
         window.minsize(min(minimum[0], width), min(minimum[1], height))
@@ -1256,140 +1688,6 @@ def main() -> None:
                 content.winfo_reqheight() + horizontal.winfo_reqheight(),
             ),
         )
-
-    class RoundedButton(tk.Canvas):
-        def __init__(
-            self,
-            parent: tk.Misc,
-            text: str,
-            command: Callable[[], None],
-            style: str = "TButton",
-        ) -> None:
-            self.text = text
-            self.command = command
-            self.primary = style == "Primary.TButton"
-            self.hovered = False
-            self.pressed = False
-            self.focused = False
-            self.font = tkfont.Font(
-                root=parent,
-                family="Sans",
-                size=10,
-                weight="bold" if self.primary else "normal",
-            )
-            self.button_width = max(72, self.font.measure(text) + 32)
-            self.button_height = 40
-            super().__init__(
-                parent,
-                width=self.button_width,
-                height=self.button_height,
-                background=palette["background"],
-                borderwidth=0,
-                highlightthickness=0,
-                takefocus=True,
-                cursor="hand2",
-            )
-            self.bind("<Configure>", lambda _event: self.redraw())
-            self.bind("<Enter>", self.on_enter)
-            self.bind("<Leave>", self.on_leave)
-            self.bind("<ButtonPress-1>", self.on_press)
-            self.bind("<ButtonRelease-1>", self.on_release)
-            self.bind("<Return>", self.on_activate)
-            self.bind("<space>", self.on_activate)
-            self.bind("<FocusIn>", self.on_focus)
-            self.bind("<FocusOut>", self.on_blur)
-            self.redraw()
-
-        def rounded_points(self, width: float, height: float) -> list[float]:
-            radius = min(13.0, height / 2)
-            points: list[float] = []
-            corners = (
-                (width - radius, radius, -90),
-                (width - radius, height - radius, 0),
-                (radius, height - radius, 90),
-                (radius, radius, 180),
-            )
-            for center_x, center_y, start_angle in corners:
-                for step in range(7):
-                    angle = math.radians(start_angle + step * 15)
-                    points.extend(
-                        (
-                            center_x + radius * math.cos(angle),
-                            center_y + radius * math.sin(angle),
-                        )
-                    )
-            return points
-
-        def redraw(self) -> None:
-            self.delete("all")
-            width = max(self.winfo_width(), self.button_width)
-            height = max(self.winfo_height(), self.button_height)
-            if self.primary:
-                fill = palette["accent_active"] if self.pressed else (
-                    "#f4a656" if self.hovered else palette["accent"]
-                )
-                text_color = palette["background"]
-            else:
-                fill = (
-                    palette["accent_active"]
-                    if self.pressed
-                    else "#5b3930" if self.hovered else palette["surface_active"]
-                )
-                text_color = palette["foreground"]
-            outline = palette["accent"] if self.focused else fill
-            self.create_polygon(
-                self.rounded_points(width - 2, height - 2),
-                fill=fill,
-                outline=outline,
-                width=2 if self.focused else 1,
-                smooth=True,
-                splinesteps=12,
-            )
-            self.create_text(
-                width / 2,
-                height / 2,
-                text=self.text,
-                fill=text_color,
-                font=self.font,
-                anchor="center",
-            )
-
-        def on_enter(self, _event: object) -> None:
-            self.hovered = True
-            self.redraw()
-
-        def on_leave(self, _event: object) -> None:
-            self.hovered = False
-            self.pressed = False
-            self.redraw()
-
-        def on_press(self, _event: object) -> None:
-            self.pressed = True
-            self.focus_set()
-            self.redraw()
-
-        def on_release(self, event: object) -> None:
-            should_activate = (
-                self.pressed
-                and 0 <= event.x <= self.winfo_width()
-                and 0 <= event.y <= self.winfo_height()
-            )
-            self.pressed = False
-            self.redraw()
-            if should_activate:
-                self.command()
-
-        def on_activate(self, _event: object) -> str:
-            self.command()
-            return "break"
-
-        def on_focus(self, _event: object) -> None:
-            self.focused = True
-            self.redraw()
-
-        def on_blur(self, _event: object) -> None:
-            self.focused = False
-            self.redraw()
 
     class MultiFolderPicker:
         def __init__(self, parent: tk.Toplevel, initial_directory: Path) -> None:
@@ -1511,6 +1809,7 @@ def main() -> None:
                 side="left", padx=(8, 0)
             )
             self.status = tk.StringVar()
+            self.appearance_error = appearance_error
             ttk.Label(frame, textvariable=self.status, style="Muted.TLabel").pack(
                 anchor="w", pady=(8, 4)
             )
@@ -1635,11 +1934,13 @@ def main() -> None:
             content, vertical, horizontal = scrollable_dialog(self.window)
             frame = ttk.Frame(content, padding=16)
             frame.pack(fill="both", expand=True)
+            frame.columnconfigure(0, weight=1)
+            frame.rowconfigure(1, weight=1)
             ttk.Label(
                 frame, text="Browse for videos or add folders and their subfolders."
-            ).pack(anchor="w", pady=(0, 8))
+            ).grid(row=0, column=0, sticky="w", pady=(0, 8))
             list_frame = ttk.Frame(frame)
-            list_frame.pack(fill="both", expand=True)
+            list_frame.grid(row=1, column=0, sticky="nsew")
             scrollbar = ttk.Scrollbar(list_frame, orient="vertical")
             scrollbar.pack(side="right", fill="y")
             self.folders = tk.Listbox(
@@ -1649,7 +1950,7 @@ def main() -> None:
             self.folders.pack(fill="both", expand=True)
             scrollbar.configure(command=self.folders.yview)
             controls = ttk.Frame(frame)
-            controls.pack(fill="x", pady=(10, 0))
+            controls.grid(row=2, column=0, sticky="ew", pady=(10, 0))
             ttk.Button(controls, text="Add folder…", command=self.add_folder).pack(side="left")
             ttk.Button(controls, text="Browse files…", command=self.add_files).pack(
                 side="left", padx=(8, 0)
@@ -1658,7 +1959,7 @@ def main() -> None:
                 controls, text="Remove selected", command=self.remove_selected
             ).pack(side="left", padx=(8, 0))
             actions = ttk.Frame(frame)
-            actions.pack(fill="x", pady=(8, 0))
+            actions.grid(row=3, column=0, sticky="ew", pady=(8, 0))
             ttk.Button(actions, text="Cancel", command=self.cancel).pack(side="right")
             ttk.Button(actions, text="Scan folders", command=self.accept).pack(
                 side="right", padx=(0, 8)
@@ -1767,13 +2068,13 @@ def main() -> None:
             self.directory_entry = ttk.Entry(location, textvariable=self.directory)
             self.directory_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
             self.directory_entry.bind("<Return>", lambda _event: self.load_directory())
-            RoundedButton(location, text="Go", command=self.load_directory).pack(
+            ttk.Button(location, text="Go", command=self.load_directory).pack(
                 side="left"
             )
-            RoundedButton(
+            ttk.Button(
                 location, text="Browse…", command=self.browse_directory
             ).pack(side="left", padx=(8, 0))
-            RoundedButton(location, text="Up", command=self.go_up).pack(
+            ttk.Button(location, text="Up", command=self.go_up).pack(
                 side="left", padx=(8, 0)
             )
 
@@ -1869,7 +2170,7 @@ def main() -> None:
                 background=palette["field"],
                 foreground=palette["foreground"],
                 selectbackground=palette["selection"],
-                selectforeground=palette["foreground"],
+                selectforeground=palette["selection_foreground"],
                 highlightbackground=palette["border"],
                 highlightcolor=palette["accent"],
                 relief="flat",
@@ -1891,10 +2192,10 @@ def main() -> None:
             ttk.Label(
                 footer, textvariable=self.selection_status, style="Muted.TLabel"
             ).pack(side="left", fill="x", expand=True)
-            RoundedButton(footer, text="Cancel", command=self.cancel).pack(
+            ttk.Button(footer, text="Cancel", command=self.cancel).pack(
                 side="right", padx=(8, 0)
             )
-            RoundedButton(
+            ttk.Button(
                 footer,
                 text="Choose selected",
                 command=self.accept,
@@ -2209,6 +2510,7 @@ def main() -> None:
     class VideoTagsApp:
         def __init__(self, root: tk.Tk) -> None:
             self.root = root
+            self.appearance_error = appearance_error
             self.current_video: str | None = None
             self.last_video_directory = Path.home()
             self.relink_stop = threading.Event()
@@ -2219,7 +2521,6 @@ def main() -> None:
             self.relink_poll_id: str | None = None
             self.relink_progress: queue.Queue[ScanProgress] = queue.Queue()
             self.relink_window: tk.Toplevel | None = None
-            self.library_preview_photo: tk.PhotoImage | None = None
             self.imported_paths: list[str] = []
             self.showing_unavailable = False
             self.result_thumbnail_generation = 0
@@ -2259,229 +2560,287 @@ def main() -> None:
             style = ttk.Style(root)
             if "clam" in style.theme_names():
                 style.theme_use("clam")
-            style.configure(
-                ".",
-                background=palette["background"],
-                foreground=palette["foreground"],
-                font=("Sans", 10),
-            )
-            style.configure("TFrame", background=palette["background"])
-            style.configure(
-                "Surface.TFrame",
-                background=palette["surface"],
-                relief="flat",
-            )
-            style.configure(
-                "TLabel",
-                background=palette["background"],
-                foreground=palette["foreground"],
-            )
-            style.configure(
-                "Muted.TLabel",
-                background=palette["background"],
-                foreground=palette["muted"],
-            )
-            style.configure(
-                "Title.TLabel",
-                background=palette["background"],
-                foreground=palette["foreground"],
-                font=("Sans", 21, "bold"),
-            )
-            style.configure(
-                "TButton",
-                background=palette["surface_active"],
-                foreground=palette["foreground"],
-                bordercolor=palette["border"],
-                padding=(14, 9),
-                relief="flat",
-                borderwidth=0,
-                focusthickness=0,
-            )
-            style.map(
-                "TButton",
-                background=[
-                    ("pressed", palette["accent_active"]),
-                    ("active", "#5b3930"),
-                ],
-                foreground=[
-                    ("disabled", palette["muted"]),
-                    ("pressed", palette["foreground"]),
-                    ("active", palette["foreground"]),
-                ],
-            )
-            style.configure(
-                "Primary.TButton",
-                background=palette["accent"],
-                foreground=palette["background"],
-                bordercolor=palette["accent"],
-                font=("Sans", 10, "bold"),
-            )
-            style.map(
-                "Primary.TButton",
-                background=[
-                    ("pressed", palette["accent_active"]),
-                    ("active", "#f4a656"),
-                ],
-                foreground=[("active", palette["background"])],
-            )
-            style.configure(
-                "TEntry",
-                fieldbackground=palette["field"],
-                foreground=palette["foreground"],
-                insertcolor=palette["foreground"],
-                bordercolor=palette["border"],
-                lightcolor=palette["border"],
-                darkcolor=palette["border"],
-                padding=8,
-            )
-            style.configure(
-                "TCombobox",
-                fieldbackground=palette["field"],
-                background=palette["surface_active"],
-                foreground=palette["foreground"],
-                arrowcolor=palette["accent"],
-                bordercolor=palette["border"],
-                padding=6,
-            )
-            style.map(
-                "TCombobox",
-                fieldbackground=[("readonly", palette["field"])],
-                foreground=[("readonly", palette["foreground"])],
-                selectbackground=[("readonly", palette["field"])],
-                selectforeground=[("readonly", palette["foreground"])],
-            )
-            style.configure(
-                "Treeview",
-                background=palette["surface"],
-                fieldbackground=palette["surface"],
-                foreground=palette["foreground"],
-                bordercolor=palette["border"],
-                rowheight=58,
-                relief="flat",
-            )
-            style.configure(
-                "Picker.Treeview",
-                background=palette["surface"],
-                fieldbackground=palette["surface"],
-                foreground=palette["foreground"],
-                bordercolor=palette["border"],
-                rowheight=58,
-                relief="flat",
-            )
-            style.map(
-                "Treeview",
-                background=[("selected", palette["selection"])],
-                foreground=[("selected", palette["foreground"])],
-            )
-            style.map(
-                "Picker.Treeview",
-                background=[("selected", palette["selection"])],
-                foreground=[("selected", palette["foreground"])],
-            )
-            style.configure(
-                "Treeview.Heading",
-                background=palette["field"],
-                foreground=palette["muted"],
-                bordercolor=palette["border"],
-                padding=(10, 9),
-                font=("Sans", 9, "bold"),
-            )
-            style.map(
-                "Treeview.Heading",
-                background=[("active", palette["surface_active"])],
-                foreground=[("active", palette["foreground"])],
-            )
-            style.configure(
-                "Vertical.TScrollbar",
-                background=palette["surface_active"],
-                troughcolor=palette["background"],
-                bordercolor=palette["background"],
-                arrowcolor=palette["muted"],
-            )
+            configure_app_styles(style)
+            self.style = style
+            self.interface_scale = 1.0
+            self.scale_after_id: str | None = None
+            self.resize_after_id: str | None = None
+            self.scaled_padding_widgets: dict[
+                tk.Misc, tuple[int, int, int, int] | tuple[int, int]
+            ] = {}
+            self.scaled_pack_widgets: dict[
+                tk.Misc, dict[str, float | tuple[float, float]]
+            ] = {}
+            self.scaled_grid_widgets: dict[
+                tk.Misc, dict[str, float | tuple[float, float]]
+            ] = {}
+            self.scaled_tree_columns: dict[
+                ttk.Treeview, dict[str, tuple[int, int]]
+            ] = {}
 
             viewport = tk.Canvas(
-                root, background=palette["background"], highlightthickness=0
-            )
-            vertical_scrollbar = ttk.Scrollbar(
-                root, orient="vertical", command=viewport.yview
+                root,
+                background=palette["background"],
+                highlightthickness=0,
+                borderwidth=0,
             )
             horizontal_scrollbar = ttk.Scrollbar(
-                root, orient="horizontal", command=viewport.xview
+                root,
+                orient="horizontal",
+                command=viewport.xview,
             )
-            viewport.configure(
-                yscrollcommand=vertical_scrollbar.set,
-                xscrollcommand=horizontal_scrollbar.set,
-            )
-            vertical_scrollbar.pack(side="right", fill="y")
             horizontal_scrollbar.pack(side="bottom", fill="x")
             viewport.pack(side="left", fill="both", expand=True)
+            vertical_scrollbar = ttk.Scrollbar(
+                root,
+                orient="vertical",
+                command=viewport.yview,
+            )
+            vertical_scrollbar.pack(side="right", fill="y")
+            viewport.configure(
+                xscrollcommand=horizontal_scrollbar.set,
+                yscrollcommand=vertical_scrollbar.set,
+            )
+            self.viewport = viewport
             page = ttk.Frame(viewport)
             page_window = viewport.create_window((0, 0), window=page, anchor="nw")
 
             def resize_page(_event: object = None) -> None:
-                width = max(viewport.winfo_width(), page.winfo_reqwidth())
-                height = max(viewport.winfo_height(), page.winfo_reqheight())
-                viewport.itemconfigure(page_window, width=width, height=height)
-                viewport.configure(scrollregion=(0, 0, width, height))
+                width = viewport.winfo_width()
+                height = viewport.winfo_height()
+                required_width = page.winfo_reqwidth()
+                required_height = page.winfo_reqheight()
+                viewport.itemconfigure(
+                    page_window,
+                    width=max(width, required_width),
+                    height=max(height, required_height),
+                )
+                viewport.configure(
+                    scrollregion=(
+                        0,
+                        0,
+                        max(width, required_width),
+                        max(height, required_height),
+                    )
+                )
 
             self.resize_page = resize_page
             viewport.bind("<Configure>", resize_page)
             page.bind("<Configure>", resize_page)
-
-            header = ttk.Frame(page, padding=(22, 18, 22, 8))
-            header.pack(fill="x")
-            ttk.Label(
-                header,
-                text="Reeltag",
-                style="Title.TLabel",
-                anchor="center",
-            ).pack(fill="x")
-            ttk.Label(
-                header,
-                text="Search your library, add tags, and build playlists.",
-                style="Muted.TLabel",
-                anchor="center",
-            ).pack(fill="x", pady=(3, 0))
-
-            toolbar = ttk.Frame(page, padding=(22, 12, 22, 12))
-            toolbar.pack(fill="x")
-            search_controls = ttk.Frame(toolbar)
-            search_controls.pack(anchor="center")
-            ttk.Label(
-                search_controls, text="Search tags", anchor="center", justify="center"
-            ).pack(side="left", padx=(0, 8))
-            self.query = tk.StringVar()
-            search_entry = ttk.Entry(
-                search_controls, textvariable=self.query, width=32, justify="center"
+            viewport.bind(
+                "<MouseWheel>",
+                lambda event: viewport.yview_scroll(
+                    -1 if event.delta > 0 else 1, "units"
+                ),
             )
-            search_entry.pack(side="left", padx=(6, 8))
-            search_entry.bind("<Return>", lambda _event: self.refresh())
-            RoundedButton(
+            viewport.bind(
+                "<Button-4>",
+                lambda _event: viewport.yview_scroll(-1, "units"),
+            )
+            viewport.bind(
+                "<Button-5>",
+                lambda _event: viewport.yview_scroll(1, "units"),
+            )
+            viewport.bind(
+                "<Shift-MouseWheel>",
+                lambda event: viewport.xview_scroll(
+                    -1 if event.delta > 0 else 1, "units"
+                ),
+            )
+
+            self.status = tk.StringVar()
+            self.library_count = tk.StringVar(value="Library: 0 videos")
+            shell = ttk.Frame(page)
+            shell.pack(fill="both", expand=True)
+            shell.grid_columnconfigure(0, minsize=178)
+            shell.grid_columnconfigure(1, weight=1)
+            shell.grid_rowconfigure(0, weight=1)
+
+            sidebar = ttk.Frame(shell, padding=(14, 24), style="Sidebar.TFrame")
+            sidebar.grid(row=0, column=0, sticky="ns")
+            brand = ttk.Frame(sidebar, style="Sidebar.TFrame", padding=(8, 0, 8, 22))
+            brand.pack(fill="x")
+            ttk.Label(brand, text="RT", style="BrandMark.TLabel").pack(side="left")
+            ttk.Label(brand, text=" Reeltag", style="Brand.TLabel").pack(side="left")
+
+            navigation = ttk.Frame(sidebar, style="Sidebar.TFrame")
+            navigation.pack(fill="x")
+            ttk.Button(
+                navigation,
+                text="▦   Library",
+                style="NavSelected.TButton",
+                command=self.clear_search,
+            ).pack(fill="x", pady=3)
+            ttk.Button(
+                navigation,
+                text="+   Add videos",
+                style="Nav.TButton",
+                command=self.add_new_video,
+            ).pack(fill="x", pady=3)
+            ttk.Button(
+                navigation,
+                text="#   Tags",
+                style="Nav.TButton",
+                command=lambda: self.tag_entry.focus_set(),
+            ).pack(fill="x", pady=3)
+            ttk.Button(
+                navigation,
+                text="▶   Playlists",
+                style="Nav.TButton",
+                command=self.play_search_results,
+            ).pack(fill="x", pady=3)
+            ttk.Separator(navigation).pack(fill="x", padx=8, pady=18)
+            ttk.Button(
+                navigation,
+                text="↻   Relink videos",
+                style="Nav.TButton",
+                command=self.scan_selected_videos,
+            ).pack(fill="x", pady=3)
+            ttk.Label(
+                sidebar,
+                textvariable=self.library_count,
+                style="LibraryBadge.TLabel",
+                anchor="center",
+            ).pack(side="bottom", fill="x")
+
+            main_area = ttk.Frame(shell, padding=(28, 24))
+            main_area.grid(row=0, column=1, sticky="nsew")
+
+            header = ttk.Frame(main_area)
+            header.pack(fill="x", pady=(0, 20))
+            heading = ttk.Frame(header)
+            heading.pack(side="left", fill="x", expand=True)
+            ttk.Label(
+                heading,
+                text="Your video library",
+                style="PageTitle.TLabel",
+            ).pack(anchor="w")
+            ttk.Label(
+                heading,
+                text="Search, organize, and play your tagged videos.",
+                style="Muted.TLabel",
+            ).pack(anchor="w", pady=(6, 0))
+            ttk.Button(
+                header,
+                text="+ Add videos",
+                command=self.add_new_video,
+                style="Primary.TButton",
+            ).pack(side="right")
+
+            search_card = ttk.Frame(main_area, padding=16, style="Card.TFrame")
+            search_card.pack(fill="x", pady=(0, 12))
+            search_title = ttk.Frame(search_card, style="CardInner.TFrame")
+            search_title.pack(fill="x", pady=(0, 12))
+            ttk.Label(
+                search_title,
+                text="Find videos",
+                style="CardTitle.TLabel",
+            ).pack(side="left")
+            ttk.Label(
+                search_title,
+                text="Local library",
+                style="StatusBadge.TLabel",
+            ).pack(side="right")
+            search_controls = ttk.Frame(search_card, style="CardInner.TFrame")
+            search_controls.pack(fill="x")
+            search_controls.grid_columnconfigure(1, weight=1)
+            ttk.Label(
+                search_controls,
+                text="Search category",
+                style="CardTitle.TLabel",
+            ).grid(row=0, column=0, sticky="w", padx=(0, 8))
+            self.category_var = tk.StringVar(value="All categories")
+            self.category_picker = ttk.Combobox(
+                search_controls,
+                textvariable=self.category_var,
+                values=["All categories"],
+                width=20,
+            )
+            self.category_picker.grid(row=1, column=0, sticky="ew", padx=(0, 10))
+            self.category_picker.bind("<<ComboboxSelected>>", self.on_category_changed)
+            self.category_picker.bind("<Return>", lambda _event: self.refresh())
+            ttk.Label(
+                search_controls,
+                text="Search tags",
+                style="CardTitle.TLabel",
+            ).grid(row=0, column=1, sticky="w")
+            self.query = tk.StringVar()
+            self.search_entry = ttk.Combobox(
+                search_controls,
+                textvariable=self.query,
+                width=32,
+            )
+            self.search_entry.grid(row=1, column=1, sticky="ew", padx=(0, 10))
+            self.search_entry.bind("<Return>", lambda _event: self.refresh())
+            self.search_entry.bind(
+                "<<ComboboxSelected>>", lambda _event: self.refresh()
+            )
+            ttk.Button(
                 search_controls,
                 text="Search",
                 command=self.refresh,
                 style="Primary.TButton",
-            ).pack(side="left")
-            RoundedButton(search_controls, text="Clear", command=self.clear_search).pack(
-                side="left", padx=(8, 0)
-            )
+            ).grid(row=1, column=2, padx=(0, 8))
+            ttk.Button(
+                search_controls, text="Clear", command=self.clear_search
+            ).grid(row=1, column=3)
             ttk.Label(
-                toolbar,
-                text="Separate tags with commas for any match; use AND to require all tags.",
-                style="Muted.TLabel",
-                anchor="center",
-                justify="center",
-            ).pack(anchor="center", pady=(6, 0))
+                search_card,
+                text=(
+                    "Search category names from video parent folders, "
+                    "for example boy or teen. "
+                    "Separate tags with commas for any match; use AND to require all tags."
+                ),
+                style="CardMuted.TLabel",
+                anchor="w",
+                justify="left",
+            ).pack(fill="x", pady=(10, 0))
 
-            player_row = ttk.Frame(page, padding=(22, 4, 22, 12))
-            player_row.pack(fill="x")
-            player_controls = ttk.Frame(player_row)
-            player_controls.pack(anchor="center")
+            actions = ttk.Frame(main_area)
+            actions.pack(fill="x", pady=(0, 12))
+            ttk.Label(
+                actions,
+                text="Library actions",
+                style="Muted.TLabel",
+            ).pack(anchor="w", pady=(0, 8))
+            action_controls = ttk.Frame(actions)
+            action_controls.pack(fill="x")
+            ttk.Button(
+                action_controls,
+                text="Shuffle",
+                command=self.shuffle_search_results,
+                style="Compact.TButton",
+            ).pack(side="left")
+            ttk.Button(
+                action_controls,
+                text="Play all",
+                command=self.play_search_results,
+                style="Compact.TButton",
+            ).pack(side="left", padx=8)
+            ttk.Button(
+                action_controls,
+                text="Add to playlist",
+                command=self.add_results_to_playlist,
+                style="Compact.TButton",
+            ).pack(side="left")
+            ttk.Button(
+                action_controls,
+                text="Relink videos",
+                command=self.scan_selected_videos,
+                style="Compact.TButton",
+            ).pack(side="left", padx=8)
+            ttk.Button(
+                action_controls,
+                text="Clear selection",
+                command=self.clear_video_selection,
+                style="Compact.TButton",
+            ).pack(side="left")
+
+            player_controls = ttk.Frame(actions)
+            player_controls.pack(anchor="w", pady=(12, 0))
             ttk.Label(
                 player_controls,
                 text="Media player:",
-                anchor="center",
-                justify="center",
             ).pack(side="left")
             player_choices = list(self.player_by_label)
             self.player_picker = ttk.Combobox(
@@ -2490,80 +2849,54 @@ def main() -> None:
                 values=player_choices,
                 state="readonly",
                 width=20,
-                justify="center",
             )
             self.player_picker.pack(side="left", padx=(6, 8))
             self.player_picker.bind("<<ComboboxSelected>>", self.on_player_changed)
-            RoundedButton(
-                player_controls, text="Choose other…", command=self.choose_player
+            ttk.Button(
+                player_controls,
+                text="Choose other…",
+                command=self.choose_player,
+                style="Compact.TButton",
             ).pack(side="left")
             if len(player_choices) == 1:
                 ttk.Label(
                     player_controls,
                     text="Install a media player to select it here.",
-                    anchor="center",
-                    justify="center",
+                    style="Muted.TLabel",
                 ).pack(side="left", padx=8)
 
-            actions = ttk.Frame(page, padding=(22, 4, 22, 10))
-            actions.pack(fill="x")
-            primary_actions = ttk.Frame(actions)
-            primary_actions.pack(anchor="center")
-            RoundedButton(
-                primary_actions,
-                text="Add videos to library…",
-                command=self.add_new_video,
+            tagging = ttk.Frame(main_area, padding=16, style="Card.TFrame")
+            tagging.pack(fill="x", pady=(0, 12))
+            tagging_title = ttk.Frame(tagging, style="CardInner.TFrame")
+            tagging_title.pack(fill="x")
+            ttk.Label(
+                tagging_title,
+                text="Quick tagging",
+                style="CardTitle.TLabel",
             ).pack(side="left")
-            RoundedButton(
-                primary_actions,
-                text="Shuffle results",
-                command=self.shuffle_search_results,
-            ).pack(side="left", padx=8)
-            RoundedButton(
-                primary_actions,
-                text="Play all displayed videos",
-                command=self.play_search_results,
-            ).pack(side="left")
-            RoundedButton(
-                primary_actions,
-                text="Add results to playlist",
-                command=self.add_results_to_playlist,
-            ).pack(side="left", padx=(8, 0))
-            secondary_actions = ttk.Frame(actions)
-            secondary_actions.pack(anchor="center", pady=(8, 0))
-            RoundedButton(
-                secondary_actions,
-                text="Scan for displaced videos…",
-                command=self.scan_selected_videos,
-            ).pack(side="left")
-            RoundedButton(
-                secondary_actions,
-                text="Clear selection",
-                command=self.clear_video_selection,
-            ).pack(side="left", padx=(8, 0))
-
-            tagging = ttk.Frame(page, padding=(22, 8, 22, 14))
-            tagging.pack(fill="x")
+            self.selection_badge = tk.StringVar(value="No selection")
+            ttk.Label(
+                tagging_title,
+                textvariable=self.selection_badge,
+                style="WarningBadge.TLabel",
+            ).pack(side="right")
             self.current_video_label = tk.StringVar(value="Current video: none")
             ttk.Label(
                 tagging,
                 textvariable=self.current_video_label,
-                style="Muted.TLabel",
-                anchor="center",
-                justify="center",
-            ).pack(fill="x", pady=(0, 8))
-            tag_controls = ttk.Frame(tagging)
-            tag_controls.pack(anchor="center")
+                style="CardMuted.TLabel",
+            ).pack(anchor="w", pady=(4, 10))
+            tag_controls = ttk.Frame(tagging, style="CardInner.TFrame")
+            tag_controls.pack(fill="x")
             self.new_tags = tk.StringVar()
-            tag_entry = ttk.Entry(
+            self.tag_entry = ttk.Entry(
                 tag_controls,
                 textvariable=self.new_tags,
                 width=36,
-                justify="center",
             )
-            tag_entry.pack(side="left", padx=(0, 8))
-            tag_entry.bind("<Return>", lambda _event: self.add_tags_to_current())
-            self.tag_actions_button = RoundedButton(
+            self.tag_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            self.tag_entry.bind("<Return>", lambda _event: self.add_tags_to_current())
+            self.tag_actions_button = ttk.Button(
                 tag_controls,
                 text="Tag actions ▾",
                 command=self.show_tag_actions_menu,
@@ -2575,9 +2908,9 @@ def main() -> None:
                 background=palette["surface"],
                 foreground=palette["foreground"],
                 activebackground=palette["selection"],
-                activeforeground=palette["foreground"],
+                activeforeground=palette["selection_foreground"],
                 borderwidth=0,
-                font=("Sans", 10),
+                font=("Sans", 8),
             )
             self.tag_actions_menu.add_command(
                 label="Add tag to video", command=self.add_tags_to_target
@@ -2589,48 +2922,26 @@ def main() -> None:
                 label="Edit video tags", command=self.edit_video_tags
             )
 
-            content = ttk.Frame(page, padding=(22, 4, 22, 10))
+            content = ttk.Frame(main_area)
             content.pack(fill="both", expand=True)
-            self.preview_panel = ttk.Frame(
-                content, padding=14, style="Surface.TFrame"
-            )
-            ttk.Label(
-                self.preview_panel,
-                text="Selected video preview",
-                anchor="center",
-                justify="center",
-            ).pack(fill="x", pady=(0, 10))
-            self.library_preview = ttk.Label(
-                self.preview_panel,
-                text="Select a video to preview it",
-                anchor="center",
-                justify="center",
-                width=42,
-            )
-            self.library_preview.pack(side="left", padx=(0, 16))
-            self.library_preview_details = ttk.Label(
-                self.preview_panel,
-                text="",
-                style="Muted.TLabel",
-                wraplength=650,
-                justify="center",
-                anchor="center",
-            )
-            self.library_preview_details.pack(
-                side="left", fill="both", expand=True, anchor="w"
-            )
-
-            self.results_frame = ttk.Frame(content)
+            self.results_frame = ttk.Frame(content, padding=16, style="Card.TFrame")
             self.results_summary = tk.StringVar(value="Results: 0 videos")
+            results_title = ttk.Frame(self.results_frame, style="CardInner.TFrame")
+            results_title.pack(fill="x", pady=(0, 10))
             ttk.Label(
-                self.results_frame,
+                results_title,
+                text="Search results",
+                style="CardTitle.TLabel",
+            ).pack(side="left")
+            ttk.Label(
+                results_title,
                 textvariable=self.results_summary,
-                style="Muted.TLabel",
-                anchor="center",
-                justify="center",
-            ).pack(fill="x", pady=(0, 6))
+                style="CardMuted.TLabel",
+            ).pack(side="right")
+            results_table = ttk.Frame(self.results_frame, style="CardInner.TFrame")
+            results_table.pack(fill="both", expand=True)
             self.results = ttk.Treeview(
-                self.results_frame,
+                results_table,
                 columns=("video", "tags", "location"),
                 show=("tree", "headings"),
                 selectmode="extended",
@@ -2640,15 +2951,18 @@ def main() -> None:
             self.results.heading("video", text="Video")
             self.results.heading("tags", text="Tags")
             self.results.heading("location", text="Location status")
-            self.results.column("#0", width=100, minwidth=88, stretch=False, anchor="center")
-            self.results.heading("video", anchor="center")
-            self.results.heading("tags", anchor="center")
-            self.results.heading("location", anchor="center")
-            self.results.column("video", width=500, minwidth=180, anchor="center")
-            self.results.column("tags", width=260, minwidth=120, anchor="center")
-            self.results.column("location", width=150, minwidth=100, anchor="center")
+            self.results.column("#0", width=92, minwidth=88, stretch=False, anchor="center")
+            self.results.heading("video", anchor="w")
+            self.results.heading("tags", anchor="w")
+            self.results.heading("location", anchor="w")
+            self.results.column("video", width=420, minwidth=180, anchor="w")
+            self.results.column("tags", width=220, minwidth=120, anchor="w")
+            self.results.column("location", width=140, minwidth=100, anchor="w")
+            self.results.tag_configure(
+                "unavailable", background=palette["warning_surface"]
+            )
             scrollbar = ttk.Scrollbar(
-                self.results_frame, orient="vertical", command=self.results.yview
+                results_table, orient="vertical", command=self.results.yview
             )
             self.results_scrollbar = scrollbar
             self.results.configure(yscrollcommand=scrollbar.set)
@@ -2657,12 +2971,6 @@ def main() -> None:
             self.results.bind("<Double-1>", lambda _event: self.open_selected())
             self.results.bind("<<TreeviewSelect>>", self.on_video_selected)
             self.results.bind("<ButtonRelease-3>", self.show_results_context_menu)
-            self.results.bind("<ButtonRelease-2>", self.show_results_context_menu)
-            self.results.bind(
-                "<Control-ButtonRelease-1>", self.show_results_context_menu
-            )
-            self.results.bind("<Shift-F10>", self.show_results_context_menu_keyboard)
-            self.results.bind("<Menu>", self.show_results_context_menu_keyboard)
 
             self.results_menu = tk.Menu(
                 self.root,
@@ -2670,10 +2978,15 @@ def main() -> None:
                 background=palette["surface"],
                 foreground=palette["foreground"],
                 activebackground=palette["selection"],
-                activeforeground=palette["foreground"],
+                activeforeground=palette["selection_foreground"],
                 borderwidth=0,
-                font=("Sans", 10),
+                font=("Sans", 8),
             )
+            self.results_menu.add_command(
+                label="Add selected to playlist",
+                command=self.add_context_selected_to_playlist,
+            )
+            self.results_menu.add_separator()
             self.results_menu.add_command(
                 label="Remove from playlist",
                 command=self.remove_context_video_from_playlist,
@@ -2687,18 +3000,30 @@ def main() -> None:
                 command=self.remove_context_video_from_library,
             )
 
-            self.status = tk.StringVar()
-            self.library_count = tk.StringVar(value="Library: 0 videos")
-            status_bar = ttk.Frame(page, padding=(22, 10))
+            status_bar = ttk.Frame(main_area)
             status_bar.pack(fill="x")
             ttk.Label(
                 status_bar,
-                textvariable=self.library_count,
+                textvariable=self.status,
                 style="Muted.TLabel",
-            ).pack(fill="x", anchor="center")
-            ttk.Label(
-                status_bar, textvariable=self.status, style="Muted.TLabel"
-            ).pack(fill="x", anchor="center")
+            ).pack(side="left", fill="x", expand=True, pady=(14, 0))
+            self.bridge_badge_text = tk.StringVar(value="Starting bridge")
+            self.bridge_badge = ttk.Label(
+                status_bar,
+                textvariable=self.bridge_badge_text,
+                style="WarningBadge.TLabel",
+            )
+            self.bridge_badge.pack(side="right", padx=(12, 0), pady=(9, 0))
+            self.dark_mode = tk.BooleanVar(value=dark_mode_enabled)
+            self.dark_mode_label = tk.StringVar(
+                value=f"Dark mode: {'On' if dark_mode_enabled else 'Off'}"
+            )
+            ttk.Checkbutton(
+                status_bar,
+                textvariable=self.dark_mode_label,
+                variable=self.dark_mode,
+                command=self.toggle_dark_mode,
+            ).pack(side="right", padx=(16, 0), pady=(8, 0))
             self.bridge_error: str | None = None
             try:
                 self.bridge = LiveTagBridge()
@@ -2712,24 +3037,229 @@ def main() -> None:
                     name="live-tag-bridge",
                     daemon=True,
                 ).start()
+                self.bridge_badge_text.set("Bridge ready")
+                self.bridge_badge.configure(style="StatusBadge.TLabel")
             except OSError as error:
                 self.bridge = None
                 self.bridge_error = f"Live tag bridge unavailable: {error}"
+                self.bridge_badge_text.set("Bridge offline")
+                self.bridge_badge.configure(style="WarningBadge.TLabel")
             root.protocol("WM_DELETE_WINDOW", self.close)
-            self.preview_panel.pack(fill="x", pady=(0, 10))
             self.results_frame.pack(fill="both", expand=True)
             root.update_idletasks()
             size_window(
-                root, (1040, 660), (600, 400),
+                root, MAIN_WINDOW_SIZE, (600, 400),
                 (
                     page.winfo_reqwidth() + vertical_scrollbar.winfo_reqwidth() + 16,
                     page.winfo_reqheight() + horizontal_scrollbar.winfo_reqheight() + 32,
                 ),
+                screen_margin=20,
+                fit_content=False,
             )
+            self.initialize_interface_scaling()
             self.refresh()
+
+        @staticmethod
+        def scaled_value(value: object, scale: float) -> float | tuple[float, float]:
+            raw = str(value)
+            parts = raw.split()
+            if len(parts) > 1:
+                return tuple(max(0, float(part) * scale) for part in parts)
+            return max(0, float(raw) * scale)
+
+        @staticmethod
+        def padding_values(value: object) -> tuple[int, int, int, int] | tuple[int, int]:
+            parts = [int(part) for part in str(value).split()]
+            if len(parts) == 1:
+                return (parts[0], parts[0])
+            if len(parts) == 2:
+                return (parts[0], parts[1])
+            if len(parts) == 3:
+                return (parts[0], parts[1], parts[2], parts[1])
+            if len(parts) >= 4:
+                return (parts[0], parts[1], parts[2], parts[3])
+            return (0, 0)
+
+        def initialize_interface_scaling(self) -> None:
+            def inspect(widget: tk.Misc) -> None:
+                try:
+                    padding = self.padding_values(widget.cget("padding"))
+                    if any(padding):
+                        self.scaled_padding_widgets[widget] = padding
+                except (tk.TclError, ValueError):
+                    pass
+
+                try:
+                    manager = widget.winfo_manager()
+                    if manager == "pack":
+                        info = widget.pack_info()
+                        self.scaled_pack_widgets[widget] = {
+                            option: self.scaled_value(info[option], 1.0)
+                            for option in ("padx", "pady", "ipadx", "ipady")
+                        }
+                    elif manager == "grid":
+                        info = widget.grid_info()
+                        self.scaled_grid_widgets[widget] = {
+                            option: self.scaled_value(info[option], 1.0)
+                            for option in ("padx", "pady", "ipadx", "ipady")
+                        }
+                except (KeyError, tk.TclError, ValueError):
+                    pass
+
+                if isinstance(widget, ttk.Treeview):
+                    columns: dict[str, tuple[int, int]] = {}
+                    for column in ("#0", *widget.cget("columns")):
+                        width = int(widget.column(column, "width"))
+                        minwidth = int(widget.column(column, "minwidth"))
+                        columns[column] = (width, minwidth)
+                    self.scaled_tree_columns[widget] = columns
+
+                for child in widget.winfo_children():
+                    inspect(child)
+
+            inspect(self.root)
+            self.root.bind("<Configure>", self.schedule_interface_scaling, add="+")
+            self.apply_interface_scale()
+
+        def schedule_interface_scaling(self, _event: object = None) -> None:
+            if self.scale_after_id is not None:
+                self.root.after_cancel(self.scale_after_id)
+            self.scale_after_id = self.root.after(60, self.apply_interface_scale)
+
+        def schedule_page_resize(self) -> None:
+            if self.resize_after_id is not None:
+                self.root.after_cancel(self.resize_after_id)
+
+            def resize() -> None:
+                self.resize_after_id = None
+                self.resize_page()
+
+            self.resize_after_id = self.root.after_idle(resize)
+
+        def apply_interface_scale(self) -> None:
+            self.scale_after_id = None
+            width = max(1, self.root.winfo_width())
+            height = max(1, self.root.winfo_height())
+            scale = max(
+                0.35,
+                min(
+                    2.0,
+                    min(width / MAIN_WINDOW_SIZE[0], height / MAIN_WINDOW_SIZE[1]),
+                ),
+            )
+            if abs(scale - self.interface_scale) < 0.015:
+                return
+            self.interface_scale = scale
+            configure_app_styles(self.style, scale)
+
+            for widget, base_padding in self.scaled_padding_widgets.items():
+                try:
+                    widget.configure(
+                        padding=tuple(max(0, round(value * scale)) for value in base_padding)
+                    )
+                except tk.TclError:
+                    continue
+            for widget, options in self.scaled_pack_widgets.items():
+                try:
+                    widget.pack_configure(
+                        **{
+                            option: (
+                                tuple(round(item * scale) for item in value)
+                                if isinstance(value, tuple)
+                                else round(value * scale)
+                            )
+                            for option, value in options.items()
+                        }
+                    )
+                except tk.TclError:
+                    continue
+            for widget, options in self.scaled_grid_widgets.items():
+                try:
+                    widget.grid_configure(
+                        **{
+                            option: (
+                                tuple(round(item * scale) for item in value)
+                                if isinstance(value, tuple)
+                                else round(value * scale)
+                            )
+                            for option, value in options.items()
+                        }
+                    )
+                except tk.TclError:
+                    continue
+            for tree, columns in self.scaled_tree_columns.items():
+                for column, (width, minwidth) in columns.items():
+                    try:
+                        tree.column(
+                            column,
+                            width=max(1, round(width * scale)),
+                            minwidth=max(1, round(minwidth * scale)),
+                        )
+                    except tk.TclError:
+                        break
+            font_size = max(1, round(8 * scale))
+            self.tag_actions_menu.configure(font=("Sans", font_size))
+            self.results_menu.configure(font=("Sans", font_size))
 
         def on_player_changed(self, _event: object = None) -> None:
             self.player_picker.selection_clear()
+
+        def toggle_dark_mode(self) -> None:
+            enabled = self.dark_mode.get()
+            palette.clear()
+            palette.update(dark_palette if enabled else light_palette)
+            configure_app_styles(self.style, self.interface_scale)
+            self.root.configure(background=palette["background"])
+            self.dark_mode_label.set(f"Dark mode: {'On' if enabled else 'Off'}")
+            self.results.tag_configure(
+                "unavailable", background=palette["warning_surface"]
+            )
+
+            def refresh_widgets(widget: tk.Misc) -> None:
+                for child in widget.winfo_children():
+                    if isinstance(child, tk.Canvas):
+                        child.configure(background=palette["background"])
+                    elif isinstance(child, tk.Listbox):
+                        child.configure(
+                            background=palette["field"],
+                            foreground=palette["foreground"],
+                            selectbackground=palette["selection"],
+                            selectforeground=palette["selection_foreground"],
+                            highlightbackground=palette["border"],
+                            highlightcolor=palette["accent"],
+                        )
+                    elif isinstance(child, tk.Label):
+                        child.configure(
+                            background=palette["background"],
+                            foreground=palette["foreground"],
+                        )
+                    refresh_widgets(child)
+
+            refresh_widgets(self.root)
+            for menu in (self.tag_actions_menu, self.results_menu):
+                menu.configure(
+                    background=palette["surface"],
+                    foreground=palette["foreground"],
+                    activebackground=palette["selection"],
+                    activeforeground=palette["selection_foreground"],
+                )
+            if self.relink_window is not None:
+                self.relink_window.configure(background=palette["background"])
+            try:
+                save_dark_mode_preference(enabled)
+                self.appearance_error = ""
+                self.status.set(
+                    f"Dark mode {'enabled' if enabled else 'disabled'}; "
+                    "preference saved."
+                )
+            except RuntimeError as error:
+                self.appearance_error = str(error)
+                self.status.set(self.appearance_error)
+                messagebox.showwarning(
+                    "Appearance preference not saved",
+                    self.appearance_error,
+                    parent=self.root,
+                )
 
         def show_tag_actions_menu(self) -> None:
             button = self.tag_actions_button
@@ -2763,7 +3293,13 @@ def main() -> None:
 
         def refresh(self) -> None:
             search_term = self.query.get().strip()
-            if search_term:
+            selected_category = self.category_var.get().strip()
+            category = (
+                ""
+                if selected_category.casefold() == "all categories"
+                else selected_category
+            )
+            if search_term or category:
                 self.showing_unavailable = False
             self.result_thumbnail_generation += 1
             generation = self.result_thumbnail_generation
@@ -2780,26 +3316,29 @@ def main() -> None:
             self.result_duration_errors.clear()
             self.result_duration_pending = 0
             self.results.delete(*self.results.get_children())
-            has_visible_rows = bool(search_term or self.imported_paths or self.showing_unavailable)
-            if has_visible_rows:
-                self.preview_panel.pack(fill="x", pady=(0, 10))
-                self.results_frame.pack(fill="both", expand=True)
-            else:
-                self.results_frame.pack_forget()
-                self.preview_panel.pack_forget()
-            self.root.after_idle(self.resize_page)
+            self.results_frame.pack(fill="both", expand=True)
+            self.schedule_page_resize()
 
             try:
                 initialize_database()
                 library_count = get_library_video_count(DB_PATH)
+                categories = get_video_categories(DB_PATH)
+                self.category_picker.configure(
+                    values=["All categories", *categories]
+                )
+                self.search_entry.configure(values=get_category_tags(DB_PATH, category))
                 if self.showing_unavailable:
                     unavailable = get_unavailable_videos(DB_PATH)
-                    videos = [(path, tags) for path, tags, _ in unavailable]
+                    videos = filter_videos_by_category(
+                        [(path, tags) for path, tags, _ in unavailable], category
+                    )
                     location_status = {path: status for path, _, status in unavailable}
-                elif search_term:
-                    videos = search_videos(DB_PATH, search_term)
+                elif search_term or category:
+                    videos = search_videos(DB_PATH, search_term, category)
                 elif self.imported_paths:
-                    videos = get_videos_by_paths(DB_PATH, self.imported_paths)
+                    videos = filter_videos_by_category(
+                        get_videos_by_paths(DB_PATH, self.imported_paths), category
+                    )
                 else:
                     videos = []
                 if not self.showing_unavailable:
@@ -2815,7 +3354,10 @@ def main() -> None:
 
             for path, tags in videos:
                 item_id = self.results.insert(
-                    "", "end", values=(path, tags, location_status.get(path, ""))
+                    "",
+                    "end",
+                    values=(path, tags, location_status.get(path, "Available")),
+                    tags=("unavailable",) if path in location_status else (),
                 )
                 if path in location_status:
                     self.result_duration_errors[item_id] = location_status[path]
@@ -2865,23 +3407,34 @@ def main() -> None:
             self.update_results_summary(len(videos))
             self.schedule_result_thumbnail_poll()
             self.schedule_result_duration_poll()
-            self.clear_library_preview("Select a video")
             if self.showing_unavailable:
                 status = f"{len(videos)} video(s) missing or inaccessible."
-            elif search_term:
-                status = f"{len(videos)} video(s) found for '{search_term}'."
+            elif search_term or category:
+                search_description = (
+                    f"'{search_term}'" if search_term else "all tags"
+                )
+                category_description = (
+                    f" in category '{category}'" if category else ""
+                )
+                status = (
+                    f"{len(videos)} video(s) found for {search_description}"
+                    f"{category_description}."
+                )
             else:
                 status = "Ready."
             if self.bridge_error:
                 status += f" {self.bridge_error}"
             else:
                 status += " Live tag bridge is ready."
+            if self.appearance_error:
+                status += f" {self.appearance_error}"
             self.status.set(status)
 
         def show_imported_videos(self, video_paths: list[str]) -> None:
             self.showing_unavailable = False
             self.imported_paths = video_paths
             self.query.set("")
+            self.category_var.set("All categories")
             self.refresh()
             items_by_path = {
                 self.results.item(item, "values")[0]: item
@@ -2926,6 +3479,12 @@ def main() -> None:
             if self.result_duration_poll_id is not None:
                 self.root.after_cancel(self.result_duration_poll_id)
                 self.result_duration_poll_id = None
+            if self.scale_after_id is not None:
+                self.root.after_cancel(self.scale_after_id)
+                self.scale_after_id = None
+            if self.resize_after_id is not None:
+                self.root.after_cancel(self.resize_after_id)
+                self.resize_after_id = None
             for future in self.result_duration_futures:
                 future.cancel()
             self.result_duration_executor.shutdown(
@@ -3042,13 +3601,16 @@ def main() -> None:
         def on_video_selected(self, _event: object = None) -> None:
             selection = self.results.selection()
             if not selection:
-                self.clear_library_preview("Select a video")
+                self.selection_badge.set("No selection")
                 return
-            self.preview_panel.pack(fill="x", pady=(0, 10))
+            self.selection_badge.set(
+                f"{len(selection)} selected"
+                if len(selection) != 1
+                else "1 selected"
+            )
             self.results_frame.pack(fill="both", expand=True)
             path = self.results.item(selection[0], "values")[0]
             self.set_current_video(path)
-            self.show_library_preview(path)
 
         def show_results_context_menu(self, event: tk.Event[tk.Widget]) -> str | None:
             item = self.results.identify_row(event.y)
@@ -3063,27 +3625,6 @@ def main() -> None:
                 event.x_root,
                 event.y_root,
             )
-            return "break"
-
-        def show_results_context_menu_keyboard(
-            self, _event: tk.Event[tk.Widget]
-        ) -> str | None:
-            selection = self.results.selection()
-            if not selection:
-                self.status.set(
-                    "Left-click to select video(s) first, then open the menu."
-                )
-                return None
-            item = selection[0]
-            self.results.see(item)
-            bbox = self.results.bbox(item)
-            if bbox:
-                x_root = self.results.winfo_rootx() + bbox[0] + (bbox[2] // 2)
-                y_root = self.results.winfo_rooty() + bbox[1] + (bbox[3] // 2)
-            else:
-                x_root = self.results.winfo_rootx() + (self.results.winfo_width() // 2)
-                y_root = self.results.winfo_rooty() + (self.results.winfo_height() // 2)
-            self.show_results_context_menu_for_selection(selection, x_root, y_root)
             return "break"
 
         def show_results_context_menu_for_selection(
@@ -3112,6 +3653,16 @@ def main() -> None:
                 self.status.set(f"Removed {Path(removed[0]).name} from The Playlist.")
             else:
                 self.status.set(f"Removed {len(removed)} videos from The Playlist.")
+
+        def add_context_selected_to_playlist(self) -> None:
+            paths = [
+                self.results.item(item, "values")[0]
+                for item in self.results_context_selection
+                if item in self.results.get_children()
+            ]
+            if not paths:
+                return
+            self.add_paths_to_playlist(paths)
 
         def cancel_results_context_menu(self) -> None:
             self.status.set("Canceled action menu.")
@@ -3194,43 +3745,9 @@ def main() -> None:
             else:
                 self.current_video = None
                 self.current_video_label.set("Current video: none")
-                self.clear_library_preview("Select a video")
             self.update_results_summary(len(remaining_items))
             self.on_video_selected()
             return removed_paths
-
-        def clear_library_preview(self, message: str) -> None:
-            self.library_preview_photo = None
-            self.library_preview.configure(image="", text=message)
-            self.library_preview_details.configure(text="")
-
-        def show_library_preview(self, path: str) -> None:
-            selected = self.results.selection()
-            tags = next(
-                (
-                    values[1]
-                    for item in selected
-                    if (values := self.results.item(item, "values"))
-                    and values[0] == path
-                ),
-                "",
-            )
-            details = f"File: {Path(path).name}\nLocation: {path}"
-            if tags:
-                details += f"\nTags: {tags}"
-            if len(selected) > 1:
-                details += f"\n\n{len(selected)} videos selected"
-            try:
-                thumbnail_data = generate_video_thumbnail(path)
-                self.library_preview_photo = tk.PhotoImage(
-                    master=self.root,
-                    data=base64.b64encode(thumbnail_data).decode("ascii"),
-                )
-                self.library_preview.configure(image=self.library_preview_photo, text="")
-                self.library_preview_details.configure(text=details)
-            except (OSError, RuntimeError, tk.TclError) as error:
-                self.clear_library_preview(f"Thumbnail unavailable\n{error}")
-                self.library_preview_details.configure(text=details)
 
         def set_current_video(self, path: str) -> None:
             self.current_video = path
@@ -3238,12 +3755,18 @@ def main() -> None:
 
         def clear_search(self) -> None:
             self.query.set("")
+            self.category_var.set("All categories")
             self.imported_paths = []
             self.showing_unavailable = False
             self.refresh()
 
+        def on_category_changed(self, _event: object = None) -> None:
+            self.category_picker.selection_clear()
+            self.refresh()
+
         def show_missing_videos(self) -> None:
             self.query.set("")
+            self.category_var.set("All categories")
             self.imported_paths = []
             self.showing_unavailable = True
             self.refresh()
@@ -3347,6 +3870,7 @@ def main() -> None:
             selection = self.results.selection()
             if selection:
                 self.results.selection_remove(*selection)
+            self.selection_badge.set("No selection")
             self.status.set("Video selection cleared.")
 
         def remove_selected_videos(self) -> None:
@@ -3515,11 +4039,10 @@ def main() -> None:
             scan_frame = ttk.Frame(self.relink_window, padding=18)
             scan_frame.pack(fill="both", expand=True)
             self.relink_progress_text = tk.StringVar(value="Checking library…")
-            tk.Label(
+            ttk.Label(
                 scan_frame, textvariable=self.relink_progress_text,
-                wraplength=480, justify="left", anchor="w", height=3,
-                background=palette["background"], foreground=palette["foreground"],
-                font=("Sans", 10),
+                wraplength=480, justify="left", anchor="w",
+                style="Muted.TLabel",
             ).pack(fill="x", pady=(0, 10))
             self.relink_progress_bar = ttk.Progressbar(
                 scan_frame, mode="indeterminate", length=420
@@ -3699,6 +4222,9 @@ def main() -> None:
                 return
 
             paths = [self.results.item(item, "values")[0] for item in items]
+            self.add_paths_to_playlist(paths)
+
+        def add_paths_to_playlist(self, paths: list[str]) -> None:
             label = self.player_var.get()
             try:
                 if label in VLC_HTTP_PORTS:
@@ -3766,7 +4292,7 @@ def main() -> None:
         def open_selected(self) -> None:
             self.play_selected()
 
-    initialize_database(DB_PATH)
+    initialize_database()
     rebase_portable_library(DB_PATH)
 
     root = tk.Tk()

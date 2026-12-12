@@ -4,8 +4,8 @@ local requests = {}
 local responses = {}
 local buttons = {}
 local partial_send = false
-local poll_error = false
-local poll_read_hangup = false
+local send_error = false
+local recv_hangup = false
 local poll_events = {}
 local closed = 0
 local sent_data = ""
@@ -38,12 +38,9 @@ vlc = {
         POLLIN = 1,
         POLLOUT = 4,
         poll = function(events)
-            if poll_error then error("Interrupted") end
             for fd, event in pairs(events) do
                 table.insert(poll_events, event)
-                if poll_read_hangup and event == vlc.net.POLLIN then
-                    events[fd] = 16
-                end
+                if recv_hangup then events[fd] = 16 end
             end
             return 1
         end,
@@ -52,6 +49,7 @@ vlc = {
             return 1
         end,
         send = function(_, request)
+            if send_error then error("Interrupted") end
             local count = partial_send and math.min(7, #request) or #request
             sent_data = sent_data .. string.sub(request, 1, count)
             if string.sub(sent_data, -1) == "\n" then
@@ -61,6 +59,7 @@ vlc = {
             return count
         end,
         recv = function()
+            if recv_hangup then return "" end
             return table.remove(responses, 1)
         end,
         close = function() closed = closed + 1 end
@@ -72,10 +71,10 @@ assert(descriptor().capabilities[2] == "input-listener")
 responses = { "OK\tcaf%C3", "%A9%2C%20old\n" }
 activate()
 assert(input.text == "café, old")
+assert(status.text == "Edit tags separated by commas, then save.")
 assert(requests[1] == "GET\tfile%3A%2F%2F%2Fvideo%2520one.mp4\n")
-assert(poll_events[1] == vlc.net.POLLOUT)
+assert(poll_events[1] == vlc.net.POLLIN)
 assert(poll_events[2] == vlc.net.POLLIN)
-assert(poll_events[3] == vlc.net.POLLIN)
 
 input.text = "café, new"
 partial_send = true
@@ -119,18 +118,18 @@ responses = { "OK\tloaded\n" }
 buttons["Reload tags"]()
 assert(input.text == "loaded")
 
-poll_error = true
+send_error = true
 local previous_closed = closed
 buttons["Reload tags"]()
-assert(string.find(status.text, "Could not send request", 1, true))
+assert(string.find(status.text, "Open the Reeltag app", 1, true))
 assert(closed == previous_closed + 1)
-poll_error = false
-poll_read_hangup = true
+send_error = false
+recv_hangup = true
 previous_closed = closed
 buttons["Reload tags"]()
 assert(string.find(status.text, "Could not communicate", 1, true))
 assert(closed == previous_closed + 1)
-poll_read_hangup = false
+recv_hangup = false
 responses = { "OK\tloaded\n" }
 buttons["Reload tags"]()
 assert(input.text == "loaded")
@@ -139,4 +138,5 @@ uri = nil
 input_changed()
 assert(input.text == "")
 assert(string.find(status.text, "Play a video", 1, true))
+
 deactivate()
