@@ -16,6 +16,7 @@ fi
 native_vlc_extension_installed=0
 flatpak_vlc_extension_installed=0
 qt_frontend_available=0
+qt_python=""
 
 install_vlc_extension() {
   local extension_dir="$1"
@@ -84,6 +85,7 @@ fi
 if command -v python3 >/dev/null 2>&1 &&
   python3 -c 'import PySide6' >/dev/null 2>&1; then
   qt_frontend_available=1
+  qt_python=$(python3 -c 'import sys; print(sys.executable)')
 fi
 
 if (( missing_tkinter || missing_ffmpeg )); then
@@ -163,6 +165,12 @@ if (( qt_frontend_available )); then
   install -m 755 "$qt_app_source" "$app_dir/ReelTagQt.py"
   install -m 755 "$source_dir/launch-reeltag-qt.sh" \
     "$app_dir/launch-reeltag-qt.sh"
+  printf '%s\n' "$qt_python" >"$app_dir/python-executable"
+  chmod 600 "$app_dir/python-executable"
+  python3 -c \
+    'import os, sys; print(os.pathsep.join(path for path in sys.path if path))' \
+    >"$app_dir/python-path"
+  chmod 600 "$app_dir/python-path"
 fi
 install -m 644 "$source_dir/assets/reeltag.png" "$app_dir/assets/reeltag.png"
 install -m 644 "$source_dir/assets/reeltag.png" "$icon_dir/reeltag.png"

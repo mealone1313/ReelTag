@@ -7,6 +7,7 @@ import random
 import os
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -20,8 +21,9 @@ def main() -> None:
         from PySide6 import QtCore, QtGui, QtWidgets
     except ImportError as error:
         raise SystemExit(
-            "PySide6 is required for the Qt frontend. Install it with: "
-            "python3 -m pip install -r requirements-qt.txt"
+            "PySide6 is required for the Qt frontend. Install it into this "
+            f"Python environment with: {sys.executable} -m pip install "
+            "PySide6-Essentials"
         ) from error
 
     class TaskSignals(QtCore.QObject):
@@ -94,7 +96,7 @@ def main() -> None:
 
             sidebar = QtWidgets.QFrame()
             sidebar.setObjectName("sidebar")
-            sidebar.setFixedWidth(190)
+            sidebar.setFixedWidth(350)
             sidebar_layout = QtWidgets.QVBoxLayout(sidebar)
             sidebar_layout.setContentsMargins(16, 24, 16, 16)
             brand = QtWidgets.QLabel("RT  Reeltag")
@@ -142,7 +144,9 @@ def main() -> None:
 
             search_card = self._card()
             search_layout = QtWidgets.QGridLayout(search_card)
-            search_layout.addWidget(QtWidgets.QLabel("Find videos"), 0, 0, 1, 4)
+            search_heading = QtWidgets.QLabel("Find videos")
+            search_heading.setObjectName("sectionTitle")
+            search_layout.addWidget(search_heading, 0, 0, 1, 4)
             self.category_picker = QtWidgets.QComboBox()
             self.category_picker.addItem("All categories")
             self.category_picker.currentTextChanged.connect(self.refresh)
@@ -195,7 +199,9 @@ def main() -> None:
             tagging_card = self._card()
             tagging_layout = QtWidgets.QVBoxLayout(tagging_card)
             tagging_header = QtWidgets.QHBoxLayout()
-            tagging_header.addWidget(QtWidgets.QLabel("Quick tagging"))
+            tagging_heading = QtWidgets.QLabel("Quick tagging")
+            tagging_heading.setObjectName("sectionTitle")
+            tagging_header.addWidget(tagging_heading)
             self.selection_badge = QtWidgets.QLabel("No selection")
             self.selection_badge.setObjectName("warningBadge")
             tagging_header.addStretch()
@@ -222,7 +228,9 @@ def main() -> None:
             results_card = self._card()
             results_layout = QtWidgets.QVBoxLayout(results_card)
             results_header = QtWidgets.QHBoxLayout()
-            results_header.addWidget(QtWidgets.QLabel("Search results"))
+            results_heading = QtWidgets.QLabel("Search results")
+            results_heading.setObjectName("sectionTitle")
+            results_header.addWidget(results_heading)
             results_header.addStretch()
             self.results_summary = QtWidgets.QLabel("Results: 0 videos")
             self.results_summary.setObjectName("muted")
@@ -258,14 +266,18 @@ def main() -> None:
             header_view.setSectionResizeMode(
                 0, QtWidgets.QHeaderView.ResizeMode.Fixed
             )
-            header_view.resizeSection(0, 112)
-            for column in (1, 2, 3):
-                header_view.setSectionResizeMode(
-                    column, QtWidgets.QHeaderView.ResizeMode.Interactive
-                )
-            header_view.resizeSection(1, 420)
-            header_view.resizeSection(2, 260)
-            header_view.resizeSection(3, 140)
+            header_view.resizeSection(0, 150)
+            header_view.setSectionResizeMode(
+                1, QtWidgets.QHeaderView.ResizeMode.Stretch
+            )
+            header_view.setSectionResizeMode(
+                2, QtWidgets.QHeaderView.ResizeMode.Fixed
+            )
+            header_view.resizeSection(2, 220)
+            header_view.setSectionResizeMode(
+                3, QtWidgets.QHeaderView.ResizeMode.Fixed
+            )
+            header_view.resizeSection(3, 250)
             results_layout.addWidget(self.results, 1)
             main_layout.addWidget(results_card, 1)
 
@@ -280,7 +292,11 @@ def main() -> None:
             self.dark_mode_check.toggled.connect(self.toggle_dark_mode)
             footer.addWidget(self.dark_mode_check)
             main_layout.addLayout(footer)
-            shell.addWidget(main, 1)
+            main_scroller = QtWidgets.QScrollArea()
+            main_scroller.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+            main_scroller.setWidgetResizable(True)
+            main_scroller.setWidget(main)
+            shell.addWidget(main_scroller, 1)
 
             self.statusBar().hide()
             try:
@@ -344,7 +360,7 @@ def main() -> None:
                 QMainWindow, QWidget {{
                     background: {colors["background"]};
                     color: {colors["text"]};
-                    font-size: 13px;
+                    font-size: 22pt;
                 }}
                 QFrame#sidebar, QFrame#sidebar QWidget {{
                     background: {colors["sidebar"]};
@@ -353,18 +369,22 @@ def main() -> None:
                     background: {colors["card"]};
                     border: 1px solid {colors["border"]};
                     border-radius: 5px;
-                    padding: 12px;
+                    padding: 16px;
                 }}
                 QFrame#card QWidget {{
                     background: {colors["card"]};
                 }}
                 QLabel#pageTitle {{
-                    font-size: 27px;
+                    font-size: 44pt;
                     font-weight: 700;
                 }}
                 QLabel#brand {{
                     color: {colors["secondary"]};
-                    font-size: 21px;
+                    font-size: 41pt;
+                    font-weight: 700;
+                }}
+                QLabel#sectionTitle {{
+                    font-size: 24pt;
                     font-weight: 700;
                 }}
                 QLabel#muted {{
@@ -388,7 +408,7 @@ def main() -> None:
                     background: {colors["panel"]};
                     border: 1px solid {colors["border"]};
                     color: {colors["text"]};
-                    padding: 7px 12px;
+                    padding: 10px 14px;
                     border-radius: 3px;
                     font-weight: 600;
                 }}
@@ -415,7 +435,7 @@ def main() -> None:
                 QLineEdit, QComboBox, QTableWidget {{
                     background: {colors["panel"]};
                     border: 1px solid {colors["border"]};
-                    padding: 6px;
+                    padding: 10px;
                     selection-background-color: {colors["selection"]};
                     selection-color: {colors["text"]};
                 }}
@@ -423,7 +443,7 @@ def main() -> None:
                     background: {colors["panel"]};
                     color: {colors["text"]};
                     border: 1px solid {colors["border"]};
-                    padding: 6px;
+                    padding: 10px;
                 }}
                 QTableWidget {{
                     alternate-background-color: {colors["card"]};
@@ -829,7 +849,7 @@ def main() -> None:
             if not paths:
                 self._show_info("Select a video", "Select a video first.")
                 return
-            self._play_videos(paths[:1])
+            self._play_videos(paths)
 
         def play_results(self) -> None:
             paths = [

@@ -39,7 +39,9 @@ switch themes; the choice is saved for the next launch.
 
 The PySide6 frontend uses a separate cinematic preview palette: near-black
 `#0B0B0C` backgrounds, charcoal panels, curtain-red primary actions
-`#C22E2E`, brass `#E2B44B`, and projector-blue accents `#4EA8DE`.
+`#C22E2E`, brass `#E2B44B`, and projector-blue accents `#4EA8DE`. Its large
+typography uses 22pt body text, 24pt section headings, 41pt branding, and 44pt
+page titles.
 
 ## Requirements
 
@@ -54,7 +56,8 @@ on unavailable tools are disabled or reported by the app.
 ## Optional PySide6 frontend
 
 An in-development parallel Qt frontend is available without replacing the
-original Tkinter application:
+original Tkinter application. Run the install with the same Python interpreter
+used to launch the frontend:
 
 ```bash
 python3 -m pip install -r requirements-qt.txt
@@ -64,8 +67,9 @@ python3 ReelTagQt.py
 Both frontends use the same database, tags, and local media paths. The Qt
 frontend currently provides library search, thumbnails, tagging, video
 import/removal, playback, running-playlist integration, folder relinking,
-themes, and VLC live tagging. Do not run destructive database actions from both
-windows at the same time.
+themes, and VLC live tagging. Right-clicking one or more result rows and choosing
+**Play selected** plays all currently selected videos. Do not run destructive
+database actions from both windows at the same time.
 
 ## Linux installation
 
@@ -84,9 +88,13 @@ in the user applications menu. Restart VLC after installation. Run the
 installer again from an updated checkout to update the app and integration.
 When PySide6 is installed, the installer also adds a separate **Reeltag Qt**
 launcher that opens `ReelTagQt.py`; the existing Tkinter launcher remains
-unchanged. If the system has a Desktop folder, the installer also adds a
-clickable **Reeltag Qt** shortcut there. The launcher records startup errors in
-`~/reeltag-launch.log` and shows a desktop notification if startup fails.
+unchanged. The launcher remembers the exact Python interpreter and import path
+that had PySide6 during installation, so the desktop environment cannot select
+a different Python or lose custom user-site packages. If the system has a
+Desktop folder, the installer also adds a clickable **Reeltag Qt** shortcut
+there. The launcher replaces
+`~/reeltag-launch.log` on each attempt, so the file contains only the latest
+startup result, and shows a desktop notification if startup fails.
 
 ## Portable builds
 

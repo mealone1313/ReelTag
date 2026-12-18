@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -38,10 +39,25 @@ class QtFrontendSmokeTests(unittest.TestCase):
             installed_launcher = (
                 Path(home) / ".local" / "opt" / "reeltag" / "launch-reeltag-qt.sh"
             )
+            python_executable = (
+                Path(home)
+                / ".local"
+                / "opt"
+                / "reeltag"
+                / "python-executable"
+            )
+            python_path = (
+                Path(home) / ".local" / "opt" / "reeltag" / "python-path"
+            )
             contents = desktop_file.read_text(encoding="utf-8")
             self.assertIn(f'Exec={installed_launcher}', contents)
             self.assertTrue(installed_app.is_file())
             self.assertTrue(installed_launcher.is_file())
+            self.assertEqual(
+                python_executable.read_text(encoding="utf-8").strip(),
+                sys.executable,
+            )
+            self.assertTrue(python_path.read_text(encoding="utf-8").strip())
             self.assertTrue(
                 (
                     Path(home)
@@ -53,6 +69,54 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 ).is_file()
             )
             self.assertTrue(Path(home, "Desktop", "Reeltag Qt.desktop").is_file())
+
+    def test_qt_launcher_uses_recorded_python_and_replaces_stale_log(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as home:
+            app_dir = Path(home) / ".local" / "opt" / "reeltag"
+            app_dir.mkdir(parents=True)
+            launcher = app_dir / "launch-reeltag-qt.sh"
+            launcher.write_bytes(
+                (project / "launch-reeltag-qt.sh").read_bytes()
+            )
+            launcher.chmod(0o755)
+            fake_python = Path(home) / "fake-python"
+            fake_python.write_text(
+                "#!/bin/sh\n"
+                'printf "latest startup failure\\n" >&2\n'
+                'printf "python path: %s\\n" "$PYTHONPATH" >&2\n'
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            fake_python.chmod(0o755)
+            (app_dir / "python-executable").write_text(
+                f"{fake_python}\n", encoding="utf-8"
+            )
+            (app_dir / "python-path").write_text(
+                "/custom/python/site-packages\n", encoding="utf-8"
+            )
+            (app_dir / "ReelTagQt.py").write_text("", encoding="utf-8")
+            log_file = Path(home) / "reeltag-launch.log"
+            log_file.write_text("PySide6 is required\n", encoding="utf-8")
+            environment = os.environ.copy()
+            environment["HOME"] = home
+
+            result = subprocess.run(
+                [str(launcher)],
+                cwd=project,
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=5,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(
+                log_file.read_text(encoding="utf-8"),
+                "latest startup failure\n"
+                "python path: /custom/python/site-packages\n",
+            )
 
     def test_qt_frontend_starts_without_tkinter_ui(self) -> None:
         try:
@@ -98,3 +162,63 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 / ".video-tags.sqlite3"
             )
             self.assertTrue(database.is_file())
+
+    def test_play_selected_plays_every_selected_result(self) -> None:
+        try:
+            from PySide6 import QtCore, QtWidgets
+            import ReelTag
+            import ReelTagQt
+        except ImportError as error:
+            self.skipTest(f"PySide6 unavailable: {error}")
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            db_path = Path(temporary_directory) / ".video-tags.sqlite3"
+            selected = ["/videos/first.mp4", "/videos/second.mp4"]
+
+            def run_test(application: QtWidgets.QApplication) -> int:
+                window = next(
+                    widget
+                    for widget in application.topLevelWidgets()
+                    if widget.windowTitle() == "Reeltag - PySide6"
+                )
+                window._display_videos(
+                    [(path, "") for path in selected]
+                )
+                selection_model = window.results.selectionModel()
+                flags = (
+                    QtCore.QItemSelectionModel.SelectionFlag.Select
+                    | QtCore.QItemSelectionModel.SelectionFlag.Rows
+                )
+                selection_model.select(window.results.model().index(0, 0), flags)
+                selection_model.select(window.results.model().index(1, 0), flags)
+                played: list[list[str]] = []
+                window._play_videos = played.append
+
+                window.play_selected()
+
+                self.assertEqual(played, [selected])
+                window.close()
+                return 0
+
+            with (
+                mock.patch.object(ReelTag, "DB_PATH", db_path),
+                mock.patch.object(
+                    ReelTag, "LiveTagBridge", side_effect=OSError("offline")
+                ),
+                mock.patch.object(QtWidgets.QApplication, "exec", run_test),
+                mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+                self.assertRaises(SystemExit) as exit_context,
+            ):
+                ReelTagQt.main()
+
+            self.assertEqual(exit_context.exception.code, 0)
+
+    def test_qt_frontend_uses_22pt_typography_scale(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        source = (project / "ReelTagQt.py").read_text(encoding="utf-8")
+
+        self.assertIn("font-size: 22pt;", source)
+        self.assertIn("font-size: 44pt;", source)
+        self.assertIn("font-size: 41pt;", source)
+        self.assertIn("font-size: 24pt;", source)
+        self.assertNotIn("font-size: 28pt;", source)
