@@ -11,7 +11,7 @@ from pathlib import Path
 class QtFrontendSmokeTests(unittest.TestCase):
     def test_linux_installer_creates_qt_desktop_launcher(self) -> None:
         try:
-            import PySide6  # noqa: F401
+            from PySide6 import QtCore  # noqa: F401
         except ImportError as error:
             self.skipTest(f"PySide6 unavailable: {error}")
 
@@ -146,7 +146,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
 
     def test_qt_frontend_starts_without_tkinter_ui(self) -> None:
         try:
-            import PySide6  # noqa: F401
+            from PySide6 import QtCore  # noqa: F401
         except ImportError as error:
             self.skipTest(f"PySide6 unavailable: {error}")
 
