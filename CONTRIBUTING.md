@@ -5,8 +5,8 @@
 - Keep changes focused and preserve existing behavior unless a behavior change
   is intentional and documented.
 - Run `python3 -m unittest discover -s tests`.
-- Run `python3 -m py_compile ReelTag.py ReelTagQt.py build-portable.py tests/*.py` and
-  `bash -n install-video-tags.sh`.
+- Run `python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py
+  build-portable.py tests/*.py` and `bash -n install-video-tags.sh`.
 - Update the README when commands, file locations, supported behavior, or UI
   labels change.
 - Do not include generated packages, virtual environments, caches, databases,

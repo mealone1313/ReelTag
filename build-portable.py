@@ -123,10 +123,14 @@ def main() -> int:
         str(work_path),
         "--specpath",
         str(work_path),
+        "--add-data",
+        os.pathsep.join(
+            (str(PROJECT_DIR / "assets" / "reeltag.png"), "assets")
+        ),
     ]
     if system == "windows":
         command += ["--icon", str(PROJECT_DIR / "assets" / "reeltag.ico")]
-    command.append(str(PROJECT_DIR / "ReelTag.py"))
+    command.append(str(PROJECT_DIR / "ReelTagQt.py"))
     subprocess.run(command, cwd=PROJECT_DIR, check=True)
 
     machine = platform.machine().lower() or "native"

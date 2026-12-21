@@ -13,10 +13,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 from unittest import mock
 
-import ReelTag
-
-
-from test_support import require_tk
+import reeltag_core as ReelTag
 
 
 class ThumbnailGenerationTests(unittest.TestCase):

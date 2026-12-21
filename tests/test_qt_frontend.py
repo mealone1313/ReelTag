@@ -22,6 +22,19 @@ class QtFrontendSmokeTests(unittest.TestCase):
             data_home = Path(home) / "xdg-data"
             environment["XDG_DATA_HOME"] = str(data_home)
             Path(home, "Desktop").mkdir()
+            old_desktop = data_home / "applications"
+            old_desktop.mkdir(parents=True)
+            (old_desktop / "reeltag-qt.desktop").write_text(
+                "[Desktop Entry]\nName=Old Reeltag Qt\n", encoding="utf-8"
+            )
+            old_app_dir = Path(home) / ".local" / "opt" / "reeltag"
+            old_app_dir.mkdir(parents=True)
+            (old_app_dir / "reeltag.py").write_text(
+                "# old Tkinter entry point\n", encoding="utf-8"
+            )
+            (Path(home) / "Desktop" / "Reeltag Qt.desktop").write_text(
+                "[Desktop Entry]\nName=Old Reeltag Qt\n", encoding="utf-8"
+            )
             result = subprocess.run(
                 [str(project / "install-video-tags.sh")],
                 cwd=project,
@@ -33,9 +46,12 @@ class QtFrontendSmokeTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             desktop_file = (
-                data_home / "applications" / "reeltag-qt.desktop"
+                data_home / "applications" / "reeltag.desktop"
             )
             installed_app = Path(home) / ".local" / "opt" / "reeltag" / "ReelTagQt.py"
+            installed_core = (
+                Path(home) / ".local" / "opt" / "reeltag" / "reeltag_core.py"
+            )
             installed_launcher = (
                 Path(home) / ".local" / "opt" / "reeltag" / "launch-reeltag-qt.sh"
             )
@@ -52,10 +68,13 @@ class QtFrontendSmokeTests(unittest.TestCase):
             contents = desktop_file.read_text(encoding="utf-8")
             self.assertIn(f'Exec={installed_launcher}', contents)
             self.assertTrue(installed_app.is_file())
+            self.assertTrue(installed_core.is_file())
             self.assertTrue(installed_launcher.is_file())
             self.assertEqual(
-                python_executable.read_text(encoding="utf-8").strip(),
-                sys.executable,
+                Path(
+                    python_executable.read_text(encoding="utf-8").strip()
+                ).resolve(),
+                Path(sys.executable).resolve(),
             )
             self.assertTrue(python_path.read_text(encoding="utf-8").strip())
             self.assertTrue(
@@ -68,7 +87,14 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     / "reeltag.png"
                 ).is_file()
             )
-            self.assertTrue(Path(home, "Desktop", "Reeltag Qt.desktop").is_file())
+            self.assertTrue(Path(home, "Desktop", "Reeltag.desktop").is_file())
+            self.assertFalse(
+                (data_home / "applications" / "reeltag-qt.desktop").exists()
+            )
+            self.assertFalse((old_app_dir / "reeltag.py").exists())
+            self.assertFalse(
+                (Path(home) / "Desktop" / "Reeltag Qt.desktop").exists()
+            )
 
     def test_qt_launcher_uses_recorded_python_and_replaces_stale_log(self) -> None:
         project = Path(__file__).resolve().parents[1]
@@ -166,7 +192,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
     def test_play_selected_plays_every_selected_result(self) -> None:
         try:
             from PySide6 import QtCore, QtWidgets
-            import ReelTag
+            import reeltag_core as ReelTag
             import ReelTagQt
         except ImportError as error:
             self.skipTest(f"PySide6 unavailable: {error}")
@@ -179,7 +205,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 window = next(
                     widget
                     for widget in application.topLevelWidgets()
-                    if widget.windowTitle() == "Reeltag - PySide6"
+                    if widget.windowTitle() == "Reeltag"
                 )
                 window._display_videos(
                     [(path, "") for path in selected]
@@ -213,12 +239,30 @@ class QtFrontendSmokeTests(unittest.TestCase):
 
             self.assertEqual(exit_context.exception.code, 0)
 
-    def test_qt_frontend_uses_22pt_typography_scale(self) -> None:
+    def test_qt_frontend_uses_updated_typography_scale(self) -> None:
         project = Path(__file__).resolve().parents[1]
         source = (project / "ReelTagQt.py").read_text(encoding="utf-8")
 
-        self.assertIn("font-size: 22pt;", source)
-        self.assertIn("font-size: 44pt;", source)
-        self.assertIn("font-size: 41pt;", source)
+        self.assertIn("font-size: 14pt;", source)
         self.assertIn("font-size: 24pt;", source)
+        self.assertIn("font-size: 21pt;", source)
+        self.assertIn("font-size: 13pt;", source)
         self.assertNotIn("font-size: 28pt;", source)
+
+    def test_compatibility_entry_point_has_no_tkinter(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        source = (project / "ReelTag.py").read_text(encoding="utf-8")
+
+        self.assertIn("from ReelTagQt import main", source)
+        self.assertNotIn("tkinter", source.casefold())
+
+    def test_portable_builder_packages_qt_and_its_icon(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        source = (project / "build-portable.py").read_text(encoding="utf-8")
+        requirements = (project / "requirements-build.txt").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('PROJECT_DIR / "ReelTagQt.py"', source)
+        self.assertIn('PROJECT_DIR / "assets" / "reeltag.png"', source)
+        self.assertIn("-r requirements-qt.txt", requirements)

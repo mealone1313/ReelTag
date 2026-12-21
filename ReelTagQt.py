@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-import ReelTag
+import reeltag_core as ReelTag
 
 
 def main() -> None:
@@ -86,7 +86,7 @@ def main() -> None:
                 self.start_live_tag_bridge()
 
         def _build_ui(self) -> None:
-            self.setWindowTitle("Reeltag - PySide6")
+            self.setWindowTitle("Reeltag")
             self.resize(*ReelTag.MAIN_WINDOW_SIZE)
             central = QtWidgets.QWidget()
             self.setCentralWidget(central)
@@ -360,7 +360,7 @@ def main() -> None:
                 QMainWindow, QWidget {{
                     background: {colors["background"]};
                     color: {colors["text"]};
-                    font-size: 22pt;
+                    font-size: 14pt;
                 }}
                 QFrame#sidebar, QFrame#sidebar QWidget {{
                     background: {colors["sidebar"]};
@@ -375,16 +375,16 @@ def main() -> None:
                     background: {colors["card"]};
                 }}
                 QLabel#pageTitle {{
-                    font-size: 44pt;
+                    font-size: 24pt;
                     font-weight: 700;
                 }}
                 QLabel#brand {{
                     color: {colors["secondary"]};
-                    font-size: 41pt;
+                    font-size: 21pt;
                     font-weight: 700;
                 }}
                 QLabel#sectionTitle {{
-                    font-size: 24pt;
+                    font-size: 13pt;
                     font-weight: 700;
                 }}
                 QLabel#muted {{
@@ -1078,7 +1078,7 @@ def main() -> None:
     ReelTag.initialize_database(ReelTag.DB_PATH)
     ReelTag.rebase_portable_library(ReelTag.DB_PATH)
     application = QtWidgets.QApplication([])
-    application.setDesktopFileName("reeltag-qt")
+    application.setDesktopFileName("reeltag")
     icon_path = Path(__file__).resolve().parent / "assets" / "reeltag.png"
     if icon_path.is_file():
         application.setWindowIcon(QtGui.QIcon(str(icon_path)))

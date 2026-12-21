@@ -18,7 +18,7 @@ library.
 - Play the current result set in a supported media player.
 - Save search-result playlists into a running VLC instance.
 - Tag the currently playing local video through a VLC extension.
-- Use theater and electric-dark themes; the selected appearance is saved.
+- Use cinematic light and electric-dark Qt themes; the selected appearance is saved.
 - Open the main window at 1347×748 on displays that have enough room.
 - Resize the window with fonts, controls, cards, tables, and spacing scaled
   proportionally from the 1347×748 design layout.
@@ -37,39 +37,33 @@ light-blue text `#ADD8E6`, electric blue `#00FFFF`, magenta `#FF1493`, and
 deep-sky selection `#00BFFF`. Use **Dark mode** at the bottom of the window to
 switch themes; the choice is saved for the next launch.
 
-The PySide6 frontend uses a separate cinematic preview palette: near-black
-`#0B0B0C` backgrounds, charcoal panels, curtain-red primary actions
-`#C22E2E`, brass `#E2B44B`, and projector-blue accents `#4EA8DE`. Its large
-typography uses 22pt body text, 24pt section headings, 41pt branding, and 44pt
-page titles.
+The Qt frontend uses a cinematic palette with near-black `#0B0B0C` backgrounds,
+charcoal panels, curtain-red primary actions `#C22E2E`, brass `#E2B44B`, and
+projector-blue accents `#4EA8DE`.
 
 ## Requirements
 
 - Python 3.10 or newer
-- Tkinter for the original frontend, or PySide6 for the optional Qt frontend
+- PySide6
 - FFmpeg and `ffprobe` for thumbnails and duration totals
 - VLC for live tagging and running-playlist integration
 
 FFmpeg and VLC are optional for the core library workflow. Features that depend
 on unavailable tools are disabled or reported by the app.
 
-## Optional PySide6 frontend
+## PySide6 frontend
 
-An in-development parallel Qt frontend is available without replacing the
-original Tkinter application. Run the install with the same Python interpreter
-used to launch the frontend:
+Reeltag uses PySide6 for its desktop frontend. Run it with:
 
 ```bash
 python3 -m pip install -r requirements-qt.txt
 python3 ReelTagQt.py
 ```
 
-Both frontends use the same database, tags, and local media paths. The Qt
-frontend currently provides library search, thumbnails, tagging, video
+The Qt frontend provides library search, thumbnails, tagging, video
 import/removal, playback, running-playlist integration, folder relinking,
-themes, and VLC live tagging. Right-clicking one or more result rows and choosing
-**Play selected** plays all currently selected videos. Do not run destructive
-database actions from both windows at the same time.
+themes, and VLC live tagging. Right-clicking one or more result rows and
+choosing **Play selected** plays all currently selected videos.
 
 ## Linux installation
 
@@ -79,20 +73,19 @@ From the project directory, run:
 ./install-video-tags.sh
 ```
 
-The installer checks for Tkinter and FFmpeg. It can install missing packages with
-`apt`, `dnf`, `zypper`, or `pacman` after confirmation. If VLC is available, the
-installer also installs the live-tagging extension.
+The installer requires PySide6 and checks for FFmpeg. It can install missing
+FFmpeg packages with `apt`, `dnf`, `zypper`, or `pacman` after confirmation. If
+VLC is available, the installer also installs the live-tagging extension.
 
-Reeltag is installed as `~/.local/opt/reeltag/reeltag.py` with a desktop entry
-in the user applications menu. Restart VLC after installation. Run the
-installer again from an updated checkout to update the app and integration.
-When PySide6 is installed, the installer also adds a separate **Reeltag Qt**
-launcher that opens `ReelTagQt.py`; the existing Tkinter launcher remains
-unchanged. The launcher remembers the exact Python interpreter and import path
+Reeltag is installed in `~/.local/opt/reeltag` with one desktop entry in the
+user applications menu. Restart VLC after installation. Run the installer again
+from an updated checkout to update the app and integration. The launcher opens
+`ReelTagQt.py` and remembers the exact Python interpreter and import path
 that had PySide6 during installation, so the desktop environment cannot select
 a different Python or lose custom user-site packages. If the system has a
-Desktop folder, the installer also adds a clickable **Reeltag Qt** shortcut
-there. The launcher replaces
+Desktop folder, the installer also adds a clickable **Reeltag** shortcut
+there. On upgrades it removes obsolete Tkinter executables and desktop entries.
+The launcher replaces
 `~/reeltag-launch.log` on each attempt, so the file contains only the latest
 startup result, and shows a desktop notification if startup fails.
 
@@ -175,10 +168,11 @@ maintain their own caches.
 
 ## Project structure
 
-- `ReelTag.py` — desktop application, database, search, and player integration
-- `ReelTagQt.py` — optional parallel PySide6 desktop frontend
+- `ReelTagQt.py` — PySide6 desktop frontend
+- `reeltag_core.py` — database, search, relinking, media, and player integration
+- `ReelTag.py` — compatibility launcher for existing scripts
 - `launch-reeltag-qt.sh` — Linux Qt launcher with error notification/logging
-- `requirements-qt.txt` — optional Qt frontend dependency
+- `requirements-qt.txt` — Qt frontend dependency
 - `assets/` — source and platform-specific application icons
 - `integrations/vlc/` — VLC live-tagging extension
 - `build-portable.py` — native portable-package builder
@@ -191,7 +185,7 @@ Run the required validation from the repository root:
 
 ```bash
 python3 -m unittest discover -s tests
-python3 -m py_compile ReelTag.py ReelTagQt.py build-portable.py tests/*.py
+python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py
 bash -n install-video-tags.sh
 ```
 
