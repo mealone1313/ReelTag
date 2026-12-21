@@ -266,3 +266,4 @@ class QtFrontendSmokeTests(unittest.TestCase):
         self.assertIn('PROJECT_DIR / "ReelTagQt.py"', source)
         self.assertIn('PROJECT_DIR / "assets" / "reeltag.png"', source)
         self.assertIn("-r requirements-qt.txt", requirements)
+        self.assertIn('("windows", "linux", "darwin")', source)

@@ -44,12 +44,9 @@ jobs:
           - name: Windows x64
             os: windows-latest
             artifact: Reeltag-Windows-x64
-          - name: macOS Intel
-            os: macos-15-intel
-            artifact: Reeltag-macOS-Intel
-          - name: macOS Apple Silicon
-            os: macos-15
-            artifact: Reeltag-macOS-Apple-Silicon
+          - name: Linux x64
+            os: ubuntu-latest
+            artifact: Reeltag-Linux-x64
 
     steps:
       - name: Check out repository
@@ -66,10 +63,11 @@ jobs:
         run: |
           choco install ffmpeg --yes --no-progress
 
-      - name: Install FFmpeg on macOS
-        if: runner.os == 'macOS'
+      - name: Install FFmpeg on Linux
+        if: runner.os == 'Linux'
         run: |
-          brew install ffmpeg dylibbundler
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
 
       - name: Install build dependencies
         run: |

@@ -71,7 +71,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Build Reeltag for the current operating system. Run this script "
-            "once on Windows and once on macOS to create both USB bundles."
+            "on Windows and Linux to create native USB bundles."
         )
     )
     parser.add_argument(
@@ -96,8 +96,8 @@ def main() -> int:
     args = parser.parse_args()
 
     system = platform.system().lower()
-    if system not in ("windows", "darwin"):
-        parser.error("Portable Windows and macOS builds must be run on their target OS.")
+    if system not in ("windows", "linux", "darwin"):
+        parser.error("Portable builds must be run on Windows, Linux, or macOS.")
     if not shutil.which("pyinstaller"):
         parser.error("PyInstaller is missing; run: python -m pip install -r requirements-build.txt")
 
@@ -139,7 +139,7 @@ def main() -> int:
     shutil.rmtree(package_dir, ignore_errors=True)
     package_dir.mkdir(parents=True)
 
-    if system == "windows":
+    if system in ("windows", "linux"):
         built_application = pyinstaller_dist / "Reeltag"
         for item in built_application.iterdir():
             target = package_dir / item.name
@@ -179,6 +179,8 @@ def main() -> int:
 
     if system == "windows":
         launch_instruction = "Run Reeltag.exe."
+    elif system == "linux":
+        launch_instruction = "Run ./Reeltag from this folder."
     else:
         launch_instruction = "Open Reeltag.app (Control-click > Open on first launch)."
     ffmpeg_instruction = (
@@ -193,14 +195,14 @@ def main() -> int:
                 "",
                 launch_instruction,
                 "Keep the entire folder together on the USB drive; do not copy only "
-                "Reeltag.exe or Reeltag.app.",
+                "the executable or application bundle.",
                 "The on-USB library database is stored in ReeltagData.",
                 ffmpeg_instruction,
                 "",
                 "To use live tagging, copy VLC-extension/reeltag.lua into VLC's Lua "
                 "extensions directory on this computer.",
                 "Build a separate package on the other operating system; this package "
-                "cannot run on Windows and macOS simultaneously.",
+                "is native to the operating system on which it was built.",
             )
         )
         + "\n",
