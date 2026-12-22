@@ -53,6 +53,9 @@ jobs:
           - name: Linux x64
             os: ubuntu-latest
             artifact: Reeltag-Linux-x64
+          - name: macOS Intel
+            os: macos-15-intel
+            artifact: Reeltag-macOS-Intel
 
     steps:
       - name: Check out repository
@@ -74,6 +77,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes ffmpeg libegl1 libxkbcommon-x11-0 libxcb-cursor0
+
+      - name: Install FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if ! brew install ffmpeg dylibbundler; then
+            echo "Homebrew reported an install/link error; verifying required formulas."
+          fi
+          brew list --versions ffmpeg dylibbundler
+          for tool in ffmpeg ffprobe dylibbundler; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "Required macOS build tool is unavailable: $tool" >&2
+              exit 1
+            fi
+          done
 
       - name: Install build dependencies
         run: |
