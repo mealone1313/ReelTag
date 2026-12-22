@@ -37,6 +37,7 @@ class LiveTagBridgeTests(unittest.TestCase):
 
             with (
                 mock.patch.object(ReelTag, "DB_PATH", db_path),
+                mock.patch.object(ReelTag, "DB_DIR", root),
                 TestTagServer(
                     ("127.0.0.1", 0), ReelTag.LiveTagRequestHandler
                 ) as server,
@@ -81,7 +82,10 @@ class LiveTagBridgeTests(unittest.TestCase):
             ReelTag.initialize_database(db_path)
             ReelTag.add_video_tags(db_path, str(original), ["old"])
             original.rename(moved)
-            with mock.patch.object(ReelTag, "DB_PATH", db_path):
+            with (
+                mock.patch.object(ReelTag, "DB_PATH", db_path),
+                mock.patch.object(ReelTag, "DB_DIR", root),
+            ):
                 self.assertEqual(ReelTag.get_tags_from_media_uri(moved.as_uri()), ["old"])
                 ReelTag.replace_tags_from_media_uri(moved.as_uri(), "new")
                 self.assertEqual(ReelTag.get_video_tags(db_path, str(moved)), ["new"])
@@ -110,6 +114,7 @@ class LiveTagBridgeTests(unittest.TestCase):
 
             with (
                 mock.patch.object(ReelTag, "DB_PATH", db_path),
+                mock.patch.object(ReelTag, "DB_DIR", root),
                 socketserver.ThreadingTCPServer(("127.0.0.1", 0), DelayedHandler) as server,
             ):
                 extension = (source_dir.parent / "integrations" / "vlc" / "ReelTags_vlc.lua").read_text()

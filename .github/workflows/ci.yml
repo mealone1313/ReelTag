@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.10", "3.11", "3.13"]
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -27,10 +27,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install Linux Qt runtime
+      - name: Install integration dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libegl1 libxkbcommon-x11-0 libxcb-cursor0
+          sudo apt-get install --yes ffmpeg lua5.3 vlc libegl1 libxkbcommon-x11-0 libxcb-cursor0
 
       - name: Install dependencies
         run: |
@@ -38,9 +38,18 @@ jobs:
           python -m pip install -r requirements-qt.txt
 
       - name: Run tests
-        run: python -m unittest discover -s tests
+        run: |
+          command -v ffmpeg
+          command -v lua
+          command -v vlc
+          test "$(id -u)" -ne 0
+          python -m unittest discover -s tests -v
 
       - name: Check Python and installer syntax
         run: |
           python -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py
           bash -n install-video-tags.sh
+
+  portable:
+    name: Portable builds
+    uses: ./.github/workflows/portable-builds.yml

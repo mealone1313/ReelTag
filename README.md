@@ -53,7 +53,8 @@ on unavailable tools are disabled or reported by the app.
 
 ## PySide6 frontend
 
-Reeltag uses PySide6 for its desktop frontend. Run it with:
+Reeltag runs from a source checkout; installing the application with `pip
+install .` is not supported. Install its PySide6 dependency and run it with:
 
 ```bash
 python3 -m pip install -r requirements-qt.txt
@@ -107,7 +108,8 @@ including `tools/`, `_internal/`, `ReeltagData/`, and
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
 `ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. VLC is
 installed separately. Tagged Linux and Windows artifacts are also produced by
-`.github/workflows/portable-builds.yml`.
+`.github/workflows/portable-builds.yml`. CI builds and smoke-tests the Linux and
+Windows packages on their target platforms.
 
 Portable apps store their library in `ReeltagData/`. They can rebase saved USB
 paths after a drive-letter or volume-name change by matching content hashes.
@@ -191,3 +193,6 @@ bash -n install-video-tags.sh
 See [CONTRIBUTING.md](CONTRIBUTING.md) for focused contribution, testing, and
 AI-assisted review requirements. Report suspected vulnerabilities privately as
 described in [SECURITY.md](SECURITY.md).
+
+CI installs FFmpeg, Lua, and VLC to exercise their integration tests. VLC must
+run as a non-root user for its network integration test.
