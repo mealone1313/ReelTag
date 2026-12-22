@@ -38,7 +38,7 @@ class PortableSmokeTests(unittest.TestCase):
             ):
                 smoke_portable.smoke_test(package)
             self.assertEqual(run.call_count, 2)
-process.poll.assert_called()
+            process.poll.assert_called()
 
     def test_initialized_app_is_stopped_after_startup(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
