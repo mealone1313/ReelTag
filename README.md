@@ -92,9 +92,8 @@ startup result, and shows a desktop notification if startup fails.
 
 ## Portable builds
 
-Build on the target operating system; Linux and Windows packages must be
-created on their respective platforms. The workflow also produces a macOS
-Intel package.
+Build on the target operating system; packages must be created on their
+respective platforms.
 
 ```text
 python -m pip install -r requirements-build.txt
@@ -109,8 +108,8 @@ including `tools/`, `_internal/`, `ReeltagData/`, and
 
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
 `ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. VLC is
-installed separately. Tagged Linux, Windows, and macOS Intel artifacts are
-also produced by `.github/workflows/portable-builds.yml`.
+installed separately. Tagged Linux and Windows artifacts are also produced by
+`.github/workflows/portable-builds.yml`.
 
 Portable apps store their library in `ReeltagData/`. They can rebase saved USB
 paths after a drive-letter or volume-name change by matching content hashes.
