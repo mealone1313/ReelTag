@@ -97,7 +97,18 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
 
+      - name: Build portable package on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ffmpeg = @(Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools') -Filter ffmpeg.exe -File -Recurse)
+          if ($ffmpeg.Count -ne 1 -or -not (Test-Path (Join-Path $ffmpeg[0].DirectoryName 'ffprobe.exe') -PathType Leaf)) {
+            throw "Expected one FFmpeg installation containing both ffmpeg.exe and ffprobe.exe"
+          }
+          python build-portable.py --require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName
+
       - name: Build portable package
+        if: runner.os != 'Windows'
         run: |
           python build-portable.py --require-ffmpeg
 
