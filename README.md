@@ -24,7 +24,8 @@ library.
   proportionally from the 1347×748 design layout.
 - Scroll the primary interface vertically or horizontally when the window is
   smaller than its content, keeping every control reachable.
-- Build portable Linux and Windows packages for use from a USB drive.
+- Build portable Linux, Windows, and macOS Intel packages for use from a USB
+  drive.
 
 ## Appearance
 
@@ -92,22 +93,24 @@ startup result, and shows a desktop notification if startup fails.
 ## Portable builds
 
 Build on the target operating system; Linux and Windows packages must be
-created on their respective platforms.
+created on their respective platforms. The workflow also produces a macOS
+Intel package.
 
 ```text
 python -m pip install -r requirements-build.txt
 python build-portable.py --require-ffmpeg --ffmpeg-dir "path/to/portable-ffmpeg"
 ```
 
-A Windows build creates `Reeltag.exe`; a Linux build creates `Reeltag`.
+A Windows build creates `Reeltag.exe`; a Linux build creates `Reeltag`; a macOS
+build creates `Reeltag.app`.
 Keep the complete generated folder from `dist/` together on the USB drive,
 including `tools/`, `_internal/`, `ReeltagData/`, and
 `VLC-extension/reeltag.lua`.
 
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
 `ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. VLC is
-installed separately. Tagged Linux and Windows artifacts are also produced by
-`.github/workflows/portable-builds.yml`.
+installed separately. Tagged Linux, Windows, and macOS Intel artifacts are
+also produced by `.github/workflows/portable-builds.yml`.
 
 Portable apps store their library in `ReeltagData/`. They can rebase saved USB
 paths after a drive-letter or volume-name change by matching content hashes.
