@@ -24,8 +24,7 @@ library.
   proportionally from the 1347×748 design layout.
 - Scroll the primary interface vertically or horizontally when the window is
   smaller than its content, keeping every control reachable.
-- Build portable Linux, Windows, and macOS Intel packages for use from a USB
-  drive.
+- Build portable Linux and Windows packages for use from a USB drive.
 
 ## Appearance
 
@@ -94,8 +93,7 @@ startup result, and shows a desktop notification if startup fails.
 ## Portable builds
 
 Build on the target operating system; Linux and Windows packages must be
-created on their respective platforms. The workflow also produces a macOS
-Intel package.
+created on their respective platforms.
 
 ```text
 python -m pip install -r requirements-build.txt
@@ -110,7 +108,7 @@ including `tools/`, `_internal/`, `ReeltagData/`, and
 
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
 `ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. VLC is
-installed separately. Tagged Linux, Windows, and macOS Intel artifacts are
+installed separately. Tagged Linux and Windows artifacts are
 also produced by `.github/workflows/portable-builds.yml`. CI builds and
 smoke-tests the Linux and Windows packages on their target platforms.
 

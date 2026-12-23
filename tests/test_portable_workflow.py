@@ -16,17 +16,16 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow)
         self.assertIn("if: runner.os != 'Windows'", workflow)
 
-    def test_macos_intel_build_checks_homebrew_tools_after_install(self) -> None:
+    def test_build_matrix_targets_windows_and_linux_only(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow_path = project / ".github" / "workflows" / "portable-builds.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
 
-        self.assertIn("name: macOS Intel", workflow)
-        self.assertIn("os: macos-15-intel", workflow)
-        self.assertIn("brew install ffmpeg dylibbundler", workflow)
-        self.assertIn("brew list --versions ffmpeg dylibbundler", workflow)
-        self.assertIn('for tool in ffmpeg ffprobe dylibbundler; do', workflow)
-        self.assertIn('command -v "$tool"', workflow)
+        self.assertIn("os: windows-latest", workflow)
+        self.assertIn("os: ubuntu-latest", workflow)
+        self.assertEqual(workflow.count("            os:"), 2)
+        self.assertNotIn("macOS", workflow)
+        self.assertNotIn("macos", workflow)
 
 
 if __name__ == "__main__":
