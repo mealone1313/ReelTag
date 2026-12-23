@@ -8,3 +8,11 @@ All notable changes to this project are documented here, following
 ### Added
 - CI workflow running tests and syntax checks on pushes and pull requests.
 - Issue and pull request templates.
+
+### Changed
+- CI tests Python 3.10 and runs the FFmpeg, Lua, and VLC integration tests.
+- Linux and Windows portable packages are smoke-tested on their target platforms.
+- Document that the desktop application runs from source rather than `pip install .`.
+
+### Removed
+- Incomplete Python package metadata that installed only the backend.

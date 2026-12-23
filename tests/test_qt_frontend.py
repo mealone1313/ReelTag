@@ -228,6 +228,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
 
             with (
                 mock.patch.object(ReelTag, "DB_PATH", db_path),
+                mock.patch.object(ReelTag, "DB_DIR", db_path.parent),
                 mock.patch.object(
                     ReelTag, "LiveTagBridge", side_effect=OSError("offline")
                 ),

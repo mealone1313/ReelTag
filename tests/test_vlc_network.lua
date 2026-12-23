@@ -2,24 +2,18 @@ local result_path = os.getenv("REELTAG_TEST_RESULT")
 local ok, error_message = pcall(function()
     local uri = os.getenv("REELTAG_TEST_URI")
     local input = { text = "" }
-    local suggestion_input = { text = "" }
     local status = { text = "" }
     local buttons = {}
     local window = {}
 
     function input:set_text(text) self.text = text end
     function input:get_text() return self.text end
-    function suggestion_input:set_text(text) self.text = text end
-    function suggestion_input:get_text() return self.text end
     function status:set_text(text) self.text = text end
     function window:add_label(_, _, row)
-        if row == 7 then return status end
+        if row == 4 then return status end
         return {}
     end
-    function window:add_text_input(_, _, row)
-        if row == 5 then return suggestion_input end
-        return input
-    end
+    function window:add_text_input() return input end
     function window:add_button(label, callback) buttons[label] = callback end
     function window:show() end
     function window:delete() end
