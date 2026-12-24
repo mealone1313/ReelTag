@@ -73,7 +73,21 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes ffmpeg libegl1 libxkbcommon-x11-0 libxcb-cursor0
+          sudo apt-get install --yes build-essential zlib1g-dev libegl1 libxkbcommon-x11-0 libxcb-cursor0
+
+      - name: Build static FFmpeg on Linux
+        if: runner.os == 'Linux'
+        run: |
+          git clone --quiet --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffmpeg-source"
+          test "$(git -C "$RUNNER_TEMP/ffmpeg-source" rev-parse HEAD)" = "db69d06eeeab4f46da15030a80d539efb4503ca8"
+          cd "$RUNNER_TEMP/ffmpeg-source"
+          ./configure --disable-doc --disable-debug --disable-autodetect --enable-zlib --disable-network \
+            --disable-x86asm --disable-shared --enable-static --extra-ldflags=-static \
+            --prefix="$RUNNER_TEMP/ffmpeg-static"
+          make -j2
+          make install
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP/ffmpeg-static/bin:$PATH" python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -p test_media.py
 
       - name: Install build dependencies
         run: |
@@ -90,18 +104,41 @@ jobs:
           }
           python build-portable.py --require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName
 
-      - name: Build portable package
-        if: runner.os != 'Windows'
+      - name: Build portable package on Linux
+        if: runner.os == 'Linux'
         run: |
-          python build-portable.py --require-ffmpeg
+          python build-portable.py --require-ffmpeg --ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static/bin"
+          for package in dist/Reeltag-Portable-Linux-*; do
+            cp "$RUNNER_TEMP/ffmpeg-source/COPYING.LGPLv2.1" "$package/FFmpeg-LICENSE.txt"
+            cp /usr/share/doc/zlib1g/copyright "$package/zlib-LICENSE.txt"
+            printf '%s\n' \
+              'FFmpeg 7.1.1 source: https://github.com/FFmpeg/FFmpeg/tree/db69d06eeeab4f46da15030a80d539efb4503ca8' \
+              'Configuration: --disable-doc --disable-debug --disable-autodetect --enable-zlib --disable-network --disable-x86asm --disable-shared --enable-static --extra-ldflags=-static' \
+              > "$package/FFmpeg-SOURCE.txt"
+          done
 
       - name: Smoke-test portable package
         run: python tests/smoke_portable.py dist
+
+      - name: Archive portable package on Linux
+        if: runner.os == 'Linux'
+        run: |
+          cd dist
+          tar -czf "../Reeltag-Linux-x64.tar.gz" Reeltag-Portable-Linux-*
+
+      - name: Archive portable package on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $package = Get-Item dist/Reeltag-Portable-Windows-* | Select-Object -First 1
+          Compress-Archive -Path $package.FullName -DestinationPath Reeltag-Windows-x64.zip
 
       - name: Upload USB package
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: dist/Reeltag-Portable-*
+          path: |
+            Reeltag-Linux-x64.tar.gz
+            Reeltag-Windows-x64.zip
           if-no-files-found: error
           retention-days: 30
