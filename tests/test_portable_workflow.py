@@ -33,7 +33,8 @@ class PortableWorkflowTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn("tar -C dist -czf", workflow)
+        self.assertIn("find dist -mindepth 1 -maxdepth 1 -type d", workflow)
+        self.assertIn('tar -czf "Reeltag-Linux-x64.tar.gz"', workflow)
         self.assertIn("Compress-Archive", workflow)
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
