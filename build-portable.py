@@ -5,12 +5,44 @@ import argparse
 import os
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
+
+
+def validate_static_linux_tool(path: Path) -> None:
+    with path.open("rb") as executable:
+        header = executable.read(64)
+        if len(header) < 52 or header[:4] != b"\x7fELF":
+            raise RuntimeError(f"{path} is not a Linux ELF executable.")
+        elf_class, encoding = header[4], header[5]
+        if elf_class not in (1, 2) or encoding not in (1, 2):
+            raise RuntimeError(f"{path} has an unsupported ELF format.")
+        byte_order = "<" if encoding == 1 else ">"
+        if elf_class == 1:
+            program_offset = struct.unpack_from(byte_order + "I", header, 28)[0]
+            entry_size, count = struct.unpack_from(byte_order + "HH", header, 42)
+        else:
+            if len(header) < 64:
+                raise RuntimeError(f"{path} has an incomplete ELF header.")
+            program_offset = struct.unpack_from(byte_order + "Q", header, 32)[0]
+            entry_size, count = struct.unpack_from(byte_order + "HH", header, 54)
+        if not program_offset or not count or entry_size < 4:
+            raise RuntimeError(f"{path} has an invalid ELF program header.")
+        for index in range(count):
+            executable.seek(program_offset + index * entry_size)
+            entry = executable.read(4)
+            if len(entry) != 4:
+                raise RuntimeError(f"{path} has an incomplete ELF program header.")
+            if struct.unpack(byte_order + "I", entry)[0] in (2, 3):
+                raise RuntimeError(
+                    f"{path} is dynamically linked; provide static Linux FFmpeg "
+                    "and ffprobe binaries with --ffmpeg-dir."
+                )
 
 
 def copy_portable_tools(tool_directory: Path | None, destination: Path) -> list[str]:
@@ -29,6 +61,8 @@ def copy_portable_tools(tool_directory: Path | None, destination: Path) -> list[
         if source is None:
             continue
 
+        if sys.platform.startswith("linux"):
+            validate_static_linux_tool(source)
         destination.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination / source.name)
         copied.append(tool_name)
@@ -166,7 +200,10 @@ def main() -> int:
     )
 
     tools_directory = package_dir / "tools"
-    copied_tools = copy_portable_tools(args.ffmpeg_dir, tools_directory)
+    try:
+        copied_tools = copy_portable_tools(args.ffmpeg_dir, tools_directory)
+    except (OSError, RuntimeError) as error:
+        parser.error(str(error))
     if args.require_ffmpeg and set(copied_tools) != {"ffmpeg", "ffprobe"}:
         parser.error(
             "Portable ffmpeg and ffprobe were not both found; use --ffmpeg-dir."

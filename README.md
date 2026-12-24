@@ -107,10 +107,15 @@ including `tools/`, `_internal/`, `ReeltagData/`, and
 `VLC-extension/reeltag.lua`.
 
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
-`ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. VLC is
-installed separately. Tagged Linux and Windows artifacts are
-also produced by `.github/workflows/portable-builds.yml`. CI builds and
-smoke-tests the Linux and Windows packages on their target platforms.
+`ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. Linux
+bundles require statically linked ELF binaries; the build rejects dynamically
+linked system binaries. The CI-built static FFmpeg supports local files and
+uses zlib but does not include network support or external-library codecs.
+VLC is installed separately. Tagged Linux and Windows artifacts
+are also produced by `.github/workflows/portable-builds.yml`. CI builds and
+smoke-tests the Linux and Windows packages on their target platforms. The Linux
+artifact includes the FFmpeg and zlib licenses and FFmpeg source and
+configuration details.
 
 Portable apps store their library in `ReeltagData/`. They can rebase saved USB
 paths after a drive-letter or volume-name change by matching content hashes.

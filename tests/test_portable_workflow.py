@@ -14,7 +14,7 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("$ffmpeg.Count -ne 1", workflow)
         self.assertIn("Join-Path $ffmpeg[0].DirectoryName 'ffprobe.exe'", workflow)
         self.assertIn("--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow)
-        self.assertIn("if: runner.os != 'Windows'", workflow)
+        self.assertIn("if: runner.os == 'Linux'", workflow)
 
     def test_build_matrix_targets_windows_and_linux_only(self) -> None:
         project = Path(__file__).resolve().parents[1]
@@ -26,6 +26,17 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow.count("            os:"), 2)
         self.assertNotIn("macOS", workflow)
         self.assertNotIn("macos", workflow)
+
+    def test_portable_packages_are_archived_with_complete_contents(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (project / ".github" / "workflows" / "portable-builds.yml").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("tar -C dist -czf", workflow)
+        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
+        self.assertIn("Reeltag-Windows-x64.zip", workflow)
 
 
 if __name__ == "__main__":
