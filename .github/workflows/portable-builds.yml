@@ -123,9 +123,8 @@ jobs:
       - name: Archive portable package on Linux
         if: runner.os == 'Linux'
         run: |
-          package=$(find dist -mindepth 1 -maxdepth 1 -type d -name 'Reeltag-Portable-Linux-*' -print -quit)
-          test -n "$package"
-          tar -czf "Reeltag-Linux-x64.tar.gz" -C dist "$(basename "$package")"
+          cd dist
+          tar -czf "../Reeltag-Linux-x64.tar.gz" Reeltag-Portable-Linux-*
 
       - name: Archive portable package on Windows
         if: runner.os == 'Windows'

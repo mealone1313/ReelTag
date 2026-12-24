@@ -1,3 +1,9 @@
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -33,11 +39,38 @@ class PortableWorkflowTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn("find dist -mindepth 1 -maxdepth 1 -type d", workflow)
-        self.assertIn('tar -czf "Reeltag-Linux-x64.tar.gz"', workflow)
         self.assertIn("Compress-Archive", workflow)
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
+
+    @unittest.skipUnless(
+        os.name == "posix" and shutil.which("bash") and shutil.which("tar"),
+        "Linux archive step requires bash and tar",
+    )
+    def test_linux_archive_step_includes_package_contents(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (project / ".github" / "workflows" / "portable-builds.yml").read_text(
+            encoding="utf-8"
+        )
+        step = workflow.split("      - name: Archive portable package on Linux\n", 1)[1]
+        command = step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            package = root / "dist" / "Reeltag-Portable-Linux-x86_64"
+            (package / "_internal").mkdir(parents=True)
+            (package / "_internal" / "library.so").write_text("library")
+            (package / ".hidden").write_text("hidden")
+
+            subprocess.run(
+                ["bash", "-e", "-c", textwrap.dedent(command)],
+                cwd=root,
+                check=True,
+            )
+
+            with tarfile.open(root / "Reeltag-Linux-x64.tar.gz") as archive:
+                self.assertIn(f"{package.name}/_internal/library.so", archive.getnames())
+                self.assertIn(f"{package.name}/.hidden", archive.getnames())
 
 
 if __name__ == "__main__":
