@@ -207,6 +207,19 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     for widget in application.topLevelWidgets()
                     if widget.windowTitle() == "Reeltag"
                 )
+                selected_size = ReelTag.DEFAULT_FONT_SIZE_PT - 2
+                window.font_size_spin.setValue(selected_size)
+                self.assertEqual(window.font_size, selected_size)
+                self.assertIn(
+                    f"font-size: {selected_size}pt;", window.styleSheet()
+                )
+                self.assertIn(
+                    f"font-size: {selected_size + 10}pt;",
+                    window.styleSheet(),
+                )
+                self.assertEqual(
+                    ReelTag.load_font_size_preference(), selected_size
+                )
                 window._display_videos(
                     [(path, "") for path in selected]
                 )
@@ -244,10 +257,10 @@ class QtFrontendSmokeTests(unittest.TestCase):
         project = Path(__file__).resolve().parents[1]
         source = (project / "ReelTagQt.py").read_text(encoding="utf-8")
 
-        self.assertIn("font-size: 14pt;", source)
-        self.assertIn("font-size: 24pt;", source)
-        self.assertIn("font-size: 21pt;", source)
-        self.assertIn("font-size: 13pt;", source)
+        self.assertIn("font-size: {self.font_size}pt;", source)
+        self.assertIn("font-size: {self.font_size + 10}pt;", source)
+        self.assertIn("font-size: {self.font_size + 7}pt;", source)
+        self.assertIn("font-size: {self.font_size - 1}pt;", source)
         self.assertNotIn("font-size: 28pt;", source)
 
     def test_compatibility_entry_point_has_no_tkinter(self) -> None:

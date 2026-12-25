@@ -95,14 +95,17 @@ VIDEO_EXTENSIONS = {
 }
 SCAN_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv"}
 MAIN_WINDOW_SIZE = (1347, 748)
+DEFAULT_FONT_SIZE_PT = 14
+MIN_FONT_SIZE_PT = 10
+MAX_FONT_SIZE_PT = 18
 
 
-def load_dark_mode_preference() -> bool:
+def _load_appearance_preferences() -> dict[str, object]:
     preferences_path = DB_DIR / THEME_PREFERENCES_FILE
     try:
         preferences = json.loads(preferences_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return False
+        return {}
     except (OSError, json.JSONDecodeError, UnicodeError) as error:
         raise RuntimeError(
             f"Could not read the saved appearance preference: {error}"
@@ -111,16 +114,18 @@ def load_dark_mode_preference() -> bool:
         raise RuntimeError(
             "Could not read the saved appearance preference: expected a JSON object."
         )
-    return preferences.get("dark_mode") is True
+    return preferences
 
 
-def save_dark_mode_preference(enabled: bool) -> None:
+def _save_appearance_preference(name: str, value: object) -> None:
     DB_DIR.mkdir(parents=True, exist_ok=True)
     preferences_path = DB_DIR / THEME_PREFERENCES_FILE
     temporary_path = preferences_path.with_suffix(".tmp")
+    preferences = _load_appearance_preferences()
+    preferences[name] = value
     try:
         temporary_path.write_text(
-            json.dumps({"dark_mode": enabled}, indent=2) + "\n",
+            json.dumps(preferences, indent=2) + "\n",
             encoding="utf-8",
         )
         temporary_path.replace(preferences_path)
@@ -132,6 +137,43 @@ def save_dark_mode_preference(enabled: bool) -> None:
         raise RuntimeError(
             f"Could not save the appearance preference: {error}"
         ) from error
+
+
+def load_dark_mode_preference() -> bool:
+    preferences = _load_appearance_preferences()
+    return preferences.get("dark_mode") is True
+
+
+def save_dark_mode_preference(enabled: bool) -> None:
+    _save_appearance_preference("dark_mode", enabled)
+
+
+def load_font_size_preference() -> int:
+    preferences = _load_appearance_preferences()
+    font_size = preferences.get("font_size", DEFAULT_FONT_SIZE_PT)
+    if (
+        isinstance(font_size, bool)
+        or not isinstance(font_size, int)
+        or not MIN_FONT_SIZE_PT <= font_size <= MAX_FONT_SIZE_PT
+    ):
+        raise RuntimeError(
+            "Could not read the saved appearance preference: font size must be "
+            f"an integer from {MIN_FONT_SIZE_PT} to {MAX_FONT_SIZE_PT}."
+        )
+    return font_size
+
+
+def save_font_size_preference(font_size: int) -> None:
+    if (
+        isinstance(font_size, bool)
+        or not isinstance(font_size, int)
+        or not MIN_FONT_SIZE_PT <= font_size <= MAX_FONT_SIZE_PT
+    ):
+        raise ValueError(
+            f"Font size must be an integer from {MIN_FONT_SIZE_PT} "
+            f"to {MAX_FONT_SIZE_PT}."
+        )
+    _save_appearance_preference("font_size", font_size)
 
 
 def connect_database(db_path: Path = DB_PATH) -> sqlite3.Connection:

@@ -77,6 +77,7 @@ def main() -> None:
             self.bridge: ReelTag.LiveTagBridge | None = None
             self.task_pool = QtCore.QThreadPool.globalInstance()
             self.dark_mode = False
+            self.font_size = ReelTag.DEFAULT_FONT_SIZE_PT
             self.tasks: list[BackgroundTask] = []
             self.refresh_requested.connect(self.refresh)
             self._build_ui()
@@ -288,6 +289,20 @@ def main() -> None:
             self.bridge_label = QtWidgets.QLabel("Bridge offline")
             self.bridge_label.setObjectName("warningBadge")
             footer.addWidget(self.bridge_label)
+            footer.addWidget(QtWidgets.QLabel("Font size:"))
+            self.font_size_spin = QtWidgets.QSpinBox()
+            self.font_size_spin.setRange(
+                ReelTag.MIN_FONT_SIZE_PT, ReelTag.MAX_FONT_SIZE_PT
+            )
+            self.font_size_spin.setValue(self.font_size)
+            self.font_size_spin.setSuffix(" pt")
+            self.font_size_spin.setFixedWidth(82)
+            self.font_size_spin.setToolTip(
+                "Adjust and save the application font size."
+            )
+            self.font_size_spin.setAccessibleName("Font size")
+            self.font_size_spin.valueChanged.connect(self.change_font_size)
+            footer.addWidget(self.font_size_spin)
             self.dark_mode_check = QtWidgets.QCheckBox("Dark mode")
             self.dark_mode_check.toggled.connect(self.toggle_dark_mode)
             footer.addWidget(self.dark_mode_check)
@@ -302,6 +317,13 @@ def main() -> None:
             try:
                 self.dark_mode = ReelTag.load_dark_mode_preference()
                 self.dark_mode_check.setChecked(self.dark_mode)
+            except RuntimeError as error:
+                self.status_label.setText(str(error))
+            try:
+                self.font_size = ReelTag.load_font_size_preference()
+                self.font_size_spin.blockSignals(True)
+                self.font_size_spin.setValue(self.font_size)
+                self.font_size_spin.blockSignals(False)
             except RuntimeError as error:
                 self.status_label.setText(str(error))
 
@@ -360,7 +382,7 @@ def main() -> None:
                 QMainWindow, QWidget {{
                     background: {colors["background"]};
                     color: {colors["text"]};
-                    font-size: 14pt;
+                    font-size: {self.font_size}pt;
                 }}
                 QFrame#sidebar, QFrame#sidebar QWidget {{
                     background: {colors["sidebar"]};
@@ -375,16 +397,16 @@ def main() -> None:
                     background: {colors["card"]};
                 }}
                 QLabel#pageTitle {{
-                    font-size: 24pt;
+                    font-size: {self.font_size + 10}pt;
                     font-weight: 700;
                 }}
                 QLabel#brand {{
                     color: {colors["secondary"]};
-                    font-size: 21pt;
+                    font-size: {self.font_size + 7}pt;
                     font-weight: 700;
                 }}
                 QLabel#sectionTitle {{
-                    font-size: 13pt;
+                    font-size: {self.font_size - 1}pt;
                     font-weight: 700;
                 }}
                 QLabel#muted {{
@@ -467,6 +489,15 @@ def main() -> None:
                 self.status_label.setText("Appearance preference saved.")
             except RuntimeError as error:
                 self._show_error("Appearance preference not saved", str(error))
+
+        def change_font_size(self, font_size: int) -> None:
+            self.font_size = font_size
+            self._apply_theme()
+            try:
+                ReelTag.save_font_size_preference(font_size)
+                self.status_label.setText("Font size saved.")
+            except RuntimeError as error:
+                self._show_error("Font size preference not saved", str(error))
 
         def _run_task(
             self,

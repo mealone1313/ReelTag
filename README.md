@@ -19,6 +19,7 @@ library.
 - Save search-result playlists into a running VLC instance.
 - Tag the currently playing local video through a VLC extension.
 - Use cinematic light and electric-dark Qt themes; the selected appearance is saved.
+- Adjust and save the application font size from the main window.
 - Open the main window at 1347×748 on displays that have enough room.
 - Resize the window with fonts, controls, cards, tables, and spacing scaled
   proportionally from the 1347×748 design layout.
@@ -36,6 +37,8 @@ Dark mode uses deep navy-black `#000510`, blue-black frames `#1F1F2E`,
 light-blue text `#ADD8E6`, electric blue `#00FFFF`, magenta `#FF1493`, and
 deep-sky selection `#00BFFF`. Use **Dark mode** at the bottom of the window to
 switch themes; the choice is saved for the next launch.
+Use **Font size** at the bottom of the window to adjust the text from 10 to 18
+points; the selected size is saved for the next launch.
 
 The Qt frontend uses a cinematic palette with near-black `#0B0B0C` backgrounds,
 charcoal panels, curtain-red primary actions `#C22E2E`, brass `#E2B44B`, and

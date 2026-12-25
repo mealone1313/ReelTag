@@ -27,6 +27,43 @@ class AppearancePreferenceTests(unittest.TestCase):
                 ReelTag.save_dark_mode_preference(False)
                 self.assertFalse(ReelTag.load_dark_mode_preference())
 
+    def test_font_size_preference_round_trips_and_preserves_theme(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            with mock.patch.object(ReelTag, "DB_DIR", directory):
+                self.assertEqual(
+                    ReelTag.load_font_size_preference(),
+                    ReelTag.DEFAULT_FONT_SIZE_PT,
+                )
+                ReelTag.save_dark_mode_preference(True)
+                ReelTag.save_font_size_preference(ReelTag.MIN_FONT_SIZE_PT)
+                self.assertTrue(ReelTag.load_dark_mode_preference())
+                self.assertEqual(
+                    ReelTag.load_font_size_preference(),
+                    ReelTag.MIN_FONT_SIZE_PT,
+                )
+                ReelTag.save_font_size_preference(ReelTag.MAX_FONT_SIZE_PT)
+                self.assertEqual(
+                    ReelTag.load_font_size_preference(),
+                    ReelTag.MAX_FONT_SIZE_PT,
+                )
+
+    def test_invalid_font_size_preference_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            (directory / ReelTag.THEME_PREFERENCES_FILE).write_text(
+                '{"font_size": 99}', encoding="utf-8"
+            )
+            with mock.patch.object(ReelTag, "DB_DIR", directory):
+                with self.assertRaisesRegex(RuntimeError, "font size"):
+                    ReelTag.load_font_size_preference()
+
+    def test_font_size_preference_rejects_values_outside_supported_range(self) -> None:
+        with self.assertRaises(ValueError):
+            ReelTag.save_font_size_preference(ReelTag.MIN_FONT_SIZE_PT - 1)
+        with self.assertRaises(ValueError):
+            ReelTag.save_font_size_preference(ReelTag.MAX_FONT_SIZE_PT + 1)
+
     def test_invalid_theme_preference_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             directory = Path(temporary_directory)
