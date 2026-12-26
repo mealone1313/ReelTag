@@ -79,6 +79,21 @@ The Qt frontend uses a cinematic palette with near-black `#0B0B0C` backgrounds,
 charcoal panels, curtain-red primary actions `#C22E2E`, brass `#E2B44B`, and
 projector-blue accents `#4EA8DE`.
 
+### Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/reeltag-library.png"
+       alt="Reeltag library in the light theme" width="900">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/reeltag-library-dark.png"
+       alt="Reeltag library in dark mode" width="900">
+</p>
+
+The screenshots use generated sample filenames and tags; no personal media or
+metadata is included.
+
 ## Requirements
 
 - Python 3.10 or newer

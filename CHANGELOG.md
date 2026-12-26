@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Light and dark interface screenshots using generated sample data.
 - CI workflow running tests and syntax checks on pushes and pull requests.
 - Issue and pull request templates.
 - README links and first-run instructions for released Linux and Windows packages.
