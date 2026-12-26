@@ -5,7 +5,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-
 builder = runpy.run_path(str(Path(__file__).resolve().parents[1] / "build-portable.py"))
 validate_static_linux_tool = builder["validate_static_linux_tool"]
 copy_portable_tools = builder["copy_portable_tools"]
@@ -27,7 +26,9 @@ class PortableLinuxToolsTests(unittest.TestCase):
             source.mkdir()
             for name in ("ffmpeg", "ffprobe"):
                 (source / name).write_bytes(elf(1))
-            with mock.patch.dict(copy_portable_tools.__globals__, {"sys": mock.Mock(platform="linux")}):
+            with mock.patch.dict(
+                copy_portable_tools.__globals__, {"sys": mock.Mock(platform="linux")}
+            ):
                 copied = copy_portable_tools(source, root / "tools")
             self.assertEqual(copied, ["ffmpeg", "ffprobe"])
             self.assertEqual((root / "tools" / "ffmpeg").read_bytes(), elf(1))

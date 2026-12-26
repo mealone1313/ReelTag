@@ -1,16 +1,8 @@
+import sqlite3
 import tempfile
 import unittest
-import sqlite3
-import shutil
-import socket
-import socketserver
-import subprocess
-import threading
-import os
-import time
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote, unquote
 from unittest import mock
 
 import reeltag_core as ReelTag
@@ -39,12 +31,16 @@ class AppearancePreferenceTests(unittest.TestCase):
 
 
 class VideoTagEditingTests(unittest.TestCase):
-    def test_mov_tags_are_searchable_without_modifying_video_or_copying_content(self) -> None:
+    def test_mov_tags_are_searchable_without_modifying_video_or_copying_content(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             db = root / "tags.sqlite3"
             video = root / "clip.MOV"
-            contents = b"unique MOV video payload that must not be stored in the database"
+            contents = (
+                b"unique MOV video payload that must not be stored in the database"
+            )
             video.write_bytes(contents)
             ReelTag.initialize_database(db)
 
@@ -57,7 +53,9 @@ class VideoTagEditingTests(unittest.TestCase):
             self.assertEqual(ReelTag.get_video_tags(db, str(video)), ["edited"])
             self.assertEqual(video.read_bytes(), contents)
             self.assertNotIn(contents, db.read_bytes())
-            self.assertEqual({path.name for path in root.iterdir()}, {"clip.MOV", "tags.sqlite3"})
+            self.assertEqual(
+                {path.name for path in root.iterdir()}, {"clip.MOV", "tags.sqlite3"}
+            )
 
     def test_parent_folder_categories_scope_shared_tags(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -120,15 +118,22 @@ class VideoTagEditingTests(unittest.TestCase):
             ReelTag.replace_video_tags(
                 database_path, str(video), [" keep ", "NEW", "new", ""]
             )
-            self.assertEqual(ReelTag.get_video_tags(database_path, str(video)), ["keep", "NEW"])
-            with closing(ReelTag.connect_database(database_path)) as connection, connection:
+            self.assertEqual(
+                ReelTag.get_video_tags(database_path, str(video)), ["keep", "NEW"]
+            )
+            with (
+                closing(ReelTag.connect_database(database_path)) as connection,
+                connection,
+            ):
                 connection.execute(
                     "CREATE TRIGGER reject_bad_tag BEFORE INSERT ON video_tags "
                     "WHEN NEW.tag = 'bad' BEGIN SELECT RAISE(ABORT, 'bad tag'); END"
                 )
             with self.assertRaises(sqlite3.IntegrityError):
                 ReelTag.replace_video_tags(database_path, str(video), ["bad"])
-            self.assertEqual(ReelTag.get_video_tags(database_path, str(video)), ["keep", "NEW"])
+            self.assertEqual(
+                ReelTag.get_video_tags(database_path, str(video)), ["keep", "NEW"]
+            )
             ReelTag.replace_video_tags(database_path, str(video), [])
             self.assertEqual(ReelTag.get_video_tags(database_path, str(video)), [])
             with self.assertRaisesRegex(ValueError, "not in the library"):

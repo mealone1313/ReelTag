@@ -1,17 +1,15 @@
-import tempfile
-import unittest
-import sqlite3
+import os
 import shutil
 import socket
 import socketserver
 import subprocess
+import tempfile
 import threading
-import os
 import time
-from contextlib import closing
+import unittest
 from pathlib import Path
-from urllib.parse import quote, unquote
 from unittest import mock
+from urllib.parse import quote, unquote
 
 import reeltag_core as ReelTag
 
@@ -45,6 +43,7 @@ class LiveTagBridgeTests(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever)
                 thread.start()
                 try:
+
                     def send(*fields: str) -> str:
                         with socket.create_connection(
                             ("127.0.0.1", server.server_address[1]), timeout=5
@@ -57,16 +56,20 @@ class LiveTagBridgeTests(unittest.TestCase):
                     self.assertEqual(send("GET", uri), "OK\t")
                     self.assertEqual(ReelTag.get_library_video_count(db_path), 0)
                     self.assertEqual(send(uri, quote("first, café", safe="")), "OK")
+                    self.assertEqual(unquote(send("GET", uri)), "OK\tcafé, first")
                     self.assertEqual(
-                        unquote(send("GET", uri)), "OK\tcafé, first"
+                        send("SET", uri, quote("café, new", safe="")), "OK"
                     )
-                    self.assertEqual(send("SET", uri, quote("café, new", safe="")), "OK")
                     self.assertEqual(unquote(send("GET", uri)), "OK\tcafé, new")
                     self.assertEqual(send("SET", uri, ""), "OK")
                     self.assertEqual(send("GET", uri), "OK\t")
                     self.assertTrue(callbacks_complete.wait(5))
                     self.assertEqual(len(callbacks), 3)
-                    self.assertTrue(send("GET", quote("https://example.com/v", safe="")).startswith("ERROR\t"))
+                    self.assertTrue(
+                        send("GET", quote("https://example.com/v", safe="")).startswith(
+                            "ERROR\t"
+                        )
+                    )
                     self.assertTrue(send("SET", uri).startswith("ERROR\t"))
                 finally:
                     server.shutdown()
@@ -86,12 +89,16 @@ class LiveTagBridgeTests(unittest.TestCase):
                 mock.patch.object(ReelTag, "DB_PATH", db_path),
                 mock.patch.object(ReelTag, "DB_DIR", root),
             ):
-                self.assertEqual(ReelTag.get_tags_from_media_uri(moved.as_uri()), ["old"])
+                self.assertEqual(
+                    ReelTag.get_tags_from_media_uri(moved.as_uri()), ["old"]
+                )
                 ReelTag.replace_tags_from_media_uri(moved.as_uri(), "new")
                 self.assertEqual(ReelTag.get_video_tags(db_path, str(moved)), ["new"])
 
     @unittest.skipUnless(shutil.which("vlc"), "VLC unavailable")
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "VLC refuses to run as root")
+    @unittest.skipIf(
+        hasattr(os, "geteuid") and os.geteuid() == 0, "VLC refuses to run as root"
+    )
     def test_vlc_real_network_waits_for_bridge_responses(self) -> None:
         class DelayedHandler(ReelTag.LiveTagRequestHandler):
             def handle(self) -> None:
@@ -108,16 +115,22 @@ class LiveTagBridgeTests(unittest.TestCase):
             lua_dir = root / "data" / "vlc" / "lua" / "intf"
             lua_dir.mkdir(parents=True)
             source_dir = Path(__file__).parent
-            shutil.copyfile(source_dir / "test_vlc_network.lua", lua_dir / "reeltag_test.lua")
+            shutil.copyfile(
+                source_dir / "test_vlc_network.lua", lua_dir / "reeltag_test.lua"
+            )
             result_path = root / "result"
             extension_path = root / "reeltag.lua"
 
             with (
                 mock.patch.object(ReelTag, "DB_PATH", db_path),
                 mock.patch.object(ReelTag, "DB_DIR", root),
-                socketserver.ThreadingTCPServer(("127.0.0.1", 0), DelayedHandler) as server,
+                socketserver.ThreadingTCPServer(
+                    ("127.0.0.1", 0), DelayedHandler
+                ) as server,
             ):
-                extension = (source_dir.parent / "integrations" / "vlc" / "ReelTags_vlc.lua").read_text()
+                extension = (
+                    source_dir.parent / "integrations" / "vlc" / "ReelTags_vlc.lua"
+                ).read_text()
                 bridge_marker = "request_service(\n        47653,"
                 self.assertIn(bridge_marker, extension)
                 extension_path.write_text(
@@ -130,24 +143,39 @@ class LiveTagBridgeTests(unittest.TestCase):
                 thread.start()
                 try:
                     environment = os.environ.copy()
-                    environment.update({
-                        "HOME": str(root),
-                        "XDG_DATA_HOME": str(root / "data"),
-                        "XDG_CONFIG_HOME": str(root / "config"),
-                        "XDG_CACHE_HOME": str(root / "cache"),
-                        "REELTAG_TEST_RESULT": str(result_path),
-                        "REELTAG_TEST_URI": video.as_uri(),
-                        "REELTAG_TEST_EXTENSION": str(extension_path),
-                    })
+                    environment.update(
+                        {
+                            "HOME": str(root),
+                            "XDG_DATA_HOME": str(root / "data"),
+                            "XDG_CONFIG_HOME": str(root / "config"),
+                            "XDG_CACHE_HOME": str(root / "cache"),
+                            "REELTAG_TEST_RESULT": str(result_path),
+                            "REELTAG_TEST_URI": video.as_uri(),
+                            "REELTAG_TEST_EXTENSION": str(extension_path),
+                        }
+                    )
                     process = subprocess.run(
-                        ["vlc", "--intf", "luaintf", "--lua-intf", "reeltag_test",
-                         "--no-video", "--no-audio", "--ignore-config"],
-                        env=environment, capture_output=True, text=True, timeout=20,
+                        [
+                            "vlc",
+                            "--intf",
+                            "luaintf",
+                            "--lua-intf",
+                            "reeltag_test",
+                            "--no-video",
+                            "--no-audio",
+                            "--ignore-config",
+                        ],
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
                     )
                     self.assertTrue(result_path.exists(), process.stderr)
                     self.assertEqual(result_path.read_text(), "OK", process.stderr)
                     self.assertEqual(process.returncode, 0, process.stderr)
-                    self.assertEqual(ReelTag.get_video_tags(db_path, str(video)), ["café", "new"])
+                    self.assertEqual(
+                        ReelTag.get_video_tags(db_path, str(video)), ["café", "new"]
+                    )
                 finally:
                     server.shutdown()
                     thread.join()
@@ -158,7 +186,12 @@ class LiveTagBridgeTests(unittest.TestCase):
             [
                 "lua",
                 str(Path(__file__).with_name("test_vlc_extension.lua")),
-                str(Path(__file__).resolve().parent.parent / "integrations" / "vlc" / "ReelTags_vlc.lua"),
+                str(
+                    Path(__file__).resolve().parent.parent
+                    / "integrations"
+                    / "vlc"
+                    / "ReelTags_vlc.lua"
+                ),
             ],
             cwd=Path(__file__).resolve().parent.parent,
             check=True,

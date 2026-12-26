@@ -6,28 +6,24 @@ import hashlib
 import json
 import math
 import os
-import queue
 import random
 import re
 import secrets
-import socket
-import socketserver
-import stat
 import shutil
+import socketserver
 import sqlite3
+import stat
 import subprocess
 import sys
-import tempfile
 import threading
-import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
-from pathlib import Path
-from collections.abc import Callable, Iterable
+
 
 def application_directory() -> Path:
     if getattr(sys, "frozen", False):
@@ -62,12 +58,16 @@ def default_data_directory() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Reeltag"
     if os.name == "nt":
-        return Path(
-            os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")
-        ) / "Reeltag"
-    return Path(
-        os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
-    ).expanduser() / "reeltag"
+        return (
+            Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+            / "Reeltag"
+        )
+    return (
+        Path(
+            os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
+        ).expanduser()
+        / "reeltag"
+    )
 
 
 DATA_DIR = default_data_directory()
@@ -90,8 +90,23 @@ MEDIA_PLAYER_COMMANDS = (
     ("MPlayer", "mplayer"),
 )
 VIDEO_EXTENSIONS = {
-    ".3g2", ".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov",
-    ".mp4", ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".vob", ".webm", ".wmv",
+    ".3g2",
+    ".3gp",
+    ".avi",
+    ".flv",
+    ".m2ts",
+    ".m4v",
+    ".mkv",
+    ".mov",
+    ".mp4",
+    ".mpeg",
+    ".mpg",
+    ".mts",
+    ".ogv",
+    ".ts",
+    ".vob",
+    ".webm",
+    ".wmv",
 }
 SCAN_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv"}
 MAIN_WINDOW_SIZE = (1347, 748)
@@ -159,12 +174,12 @@ def initialize_database(db_path: Path = DB_PATH) -> None:
             );
             """
         )
-        columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(videos)")
-        }
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(videos)")}
         if "file_hash" not in columns:
             connection.execute("ALTER TABLE videos ADD COLUMN file_hash TEXT")
-            for (video_path,) in connection.execute("SELECT path FROM videos").fetchall():
+            for (video_path,) in connection.execute(
+                "SELECT path FROM videos"
+            ).fetchall():
                 if not Path(video_path).is_file():
                     continue
                 file_hash = hash_video_file(video_path)
@@ -331,7 +346,9 @@ class ScanProgress:
 
 
 def relink_selected_videos(
-    db_path: Path, video_paths: Iterable[str], stop: threading.Event,
+    db_path: Path,
+    video_paths: Iterable[str],
+    stop: threading.Event,
     add_unmatched: bool = False,
 ) -> RelinkResult:
     result = RelinkResult()
@@ -348,7 +365,10 @@ def relink_selected_videos(
             file_hash = hash_video_file(str(path))
             after = path.stat()
             if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
-                after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns
+                after.st_dev,
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
             ):
                 raise RuntimeError("The file changed while it was being scanned.")
             if stop.is_set():
@@ -411,7 +431,9 @@ def relink_selected_videos(
 
 
 def scan_folder_for_displaced_videos(
-    db_path: Path, folder: Path, stop: threading.Event,
+    db_path: Path,
+    folder: Path,
+    stop: threading.Event,
     progress: Callable[[ScanProgress], None] | None = None,
 ) -> RelinkResult:
     if not folder.is_dir():
@@ -420,7 +442,9 @@ def scan_folder_for_displaced_videos(
 
 
 def scan_folders_for_displaced_videos(
-    db_path: Path, folders: list[Path], stop: threading.Event,
+    db_path: Path,
+    folders: list[Path],
+    stop: threading.Event,
     progress: Callable[[ScanProgress], None] | None = None,
     files: Iterable[Path] = (),
 ) -> RelinkResult:
@@ -428,9 +452,7 @@ def scan_folders_for_displaced_videos(
     if progress:
         progress(ScanProgress("checking", 0, 0))
     with closing(connect_database(db_path)) as connection:
-        rows = connection.execute(
-            "SELECT path FROM videos"
-        ).fetchall()
+        rows = connection.execute("SELECT path FROM videos").fetchall()
     known_paths = {path for (path,) in rows}
     candidates: list[str] = []
     seen_candidates: set[str] = set()
@@ -548,7 +570,9 @@ def generate_video_thumbnail(video_path: str) -> bytes:
         if not result.stdout:
             raise RuntimeError(f"ffmpeg did not create a thumbnail for {source.name}.")
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"Thumbnail generation timed out for {source.name}.") from error
+        raise RuntimeError(
+            f"Thumbnail generation timed out for {source.name}."
+        ) from error
     except subprocess.CalledProcessError as error:
         detail = error.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(
@@ -606,9 +630,7 @@ def format_video_runtime(seconds: float) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
-def add_tags_to_videos(
-    db_path: Path, video_paths: list[str], tags: list[str]
-) -> None:
+def add_tags_to_videos(db_path: Path, video_paths: list[str], tags: list[str]) -> None:
     normalized_tags = [tag.strip() for tag in tags if tag.strip()]
     if not normalized_tags:
         raise ValueError("Enter at least one tag.")
@@ -771,7 +793,9 @@ class LiveTagRequestHandler(socketserver.StreamRequestHandler):
             fields = request[:-1].decode("ascii").split("\t")
             if len(fields) == 2 and fields[0] == "GET":
                 tags = get_tags_from_media_uri(unquote(fields[1]))
-                self.wfile.write(f"OK\t{quote(', '.join(tags), safe='')}\n".encode("ascii"))
+                self.wfile.write(
+                    f"OK\t{quote(', '.join(tags), safe='')}\n".encode("ascii")
+                )
                 return
             if len(fields) == 3 and fields[0] == "SET":
                 video_path = replace_tags_from_media_uri(
@@ -790,7 +814,9 @@ class LiveTagRequestHandler(socketserver.StreamRequestHandler):
             UnicodeError,
             ValueError,
         ) as error:
-            response = f"ERROR\t{str(error).replace(chr(10), ' ').replace(chr(13), ' ')}\n"
+            response = (
+                f"ERROR\t{str(error).replace(chr(10), ' ').replace(chr(13), ' ')}\n"
+            )
             self.wfile.write(response.encode("utf-8", errors="replace"))
             return
 
@@ -805,9 +831,7 @@ class LiveTagBridge(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
     def __init__(self) -> None:
-        super().__init__(
-            (TAG_BRIDGE_HOST, TAG_BRIDGE_PORT), LiveTagRequestHandler
-        )
+        super().__init__((TAG_BRIDGE_HOST, TAG_BRIDGE_PORT), LiveTagRequestHandler)
         self.tagged_callback: Callable[[str], None] | None = None
 
 
@@ -928,9 +952,7 @@ def shuffle_video_rows(videos: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return shuffled
 
 
-def get_videos_by_paths(
-    db_path: Path, video_paths: list[str]
-) -> list[tuple[str, str]]:
+def get_videos_by_paths(db_path: Path, video_paths: list[str]) -> list[tuple[str, str]]:
     normalized_paths = list(
         dict.fromkeys(str(Path(path).expanduser().resolve()) for path in video_paths)
     )
@@ -1210,18 +1232,14 @@ def append_paths_to_vlc_mpris_playlist(
             properties = dbus.Interface(
                 player, dbus_interface="org.freedesktop.DBus.Properties"
             )
-            identity = str(
-                properties.Get("org.mpris.MediaPlayer2", "Identity")
-            )
+            identity = str(properties.Get("org.mpris.MediaPlayer2", "Identity"))
             if identity != "VLC media player":
                 continue
 
             track_list = dbus.Interface(
                 player, dbus_interface="org.mpris.MediaPlayer2.TrackList"
             )
-            tracks = properties.Get(
-                "org.mpris.MediaPlayer2.TrackList", "Tracks"
-            )
+            tracks = properties.Get("org.mpris.MediaPlayer2.TrackList", "Tracks")
             metadata = track_list.GetTracksMetadata(tracks)
             existing_paths = set()
             for item in metadata:
@@ -1261,13 +1279,7 @@ def replace_vlc_playlist(
     paths = unique_media_paths(video_paths)
     if not paths:
         raise ValueError("There are no videos to play.")
-    vlc_http_request(
-        port, password, "/requests/status.json", {"command": "pl_empty"}
-    )
+    vlc_http_request(port, password, "/requests/status.json", {"command": "pl_empty"})
     added, _ = append_paths_to_vlc_playlist(port, password, paths)
-    vlc_http_request(
-        port, password, "/requests/status.json", {"command": "pl_play"}
-    )
+    vlc_http_request(port, password, "/requests/status.json", {"command": "pl_play"})
     return added, len(video_paths) - added
-
-

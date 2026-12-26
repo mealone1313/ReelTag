@@ -4,8 +4,8 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 
 class QtFrontendSmokeTests(unittest.TestCase):
@@ -45,9 +45,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            desktop_file = (
-                data_home / "applications" / "reeltag.desktop"
-            )
+            desktop_file = data_home / "applications" / "reeltag.desktop"
             installed_app = Path(home) / ".local" / "opt" / "reeltag" / "ReelTagQt.py"
             installed_core = (
                 Path(home) / ".local" / "opt" / "reeltag" / "reeltag_core.py"
@@ -56,35 +54,22 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 Path(home) / ".local" / "opt" / "reeltag" / "launch-reeltag-qt.sh"
             )
             python_executable = (
-                Path(home)
-                / ".local"
-                / "opt"
-                / "reeltag"
-                / "python-executable"
+                Path(home) / ".local" / "opt" / "reeltag" / "python-executable"
             )
-            python_path = (
-                Path(home) / ".local" / "opt" / "reeltag" / "python-path"
-            )
+            python_path = Path(home) / ".local" / "opt" / "reeltag" / "python-path"
             contents = desktop_file.read_text(encoding="utf-8")
-            self.assertIn(f'Exec={installed_launcher}', contents)
+            self.assertIn(f"Exec={installed_launcher}", contents)
             self.assertTrue(installed_app.is_file())
             self.assertTrue(installed_core.is_file())
             self.assertTrue(installed_launcher.is_file())
             self.assertEqual(
-                Path(
-                    python_executable.read_text(encoding="utf-8").strip()
-                ).resolve(),
+                Path(python_executable.read_text(encoding="utf-8").strip()).resolve(),
                 Path(sys.executable).resolve(),
             )
             self.assertTrue(python_path.read_text(encoding="utf-8").strip())
             self.assertTrue(
                 (
-                    Path(home)
-                    / ".local"
-                    / "opt"
-                    / "reeltag"
-                    / "assets"
-                    / "reeltag.png"
+                    Path(home) / ".local" / "opt" / "reeltag" / "assets" / "reeltag.png"
                 ).is_file()
             )
             self.assertTrue(Path(home, "Desktop", "Reeltag.desktop").is_file())
@@ -92,9 +77,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 (data_home / "applications" / "reeltag-qt.desktop").exists()
             )
             self.assertFalse((old_app_dir / "reeltag.py").exists())
-            self.assertFalse(
-                (Path(home) / "Desktop" / "Reeltag Qt.desktop").exists()
-            )
+            self.assertFalse((Path(home) / "Desktop" / "Reeltag Qt.desktop").exists())
 
     def test_qt_launcher_uses_recorded_python_and_replaces_stale_log(self) -> None:
         project = Path(__file__).resolve().parents[1]
@@ -102,9 +85,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
             app_dir = Path(home) / ".local" / "opt" / "reeltag"
             app_dir.mkdir(parents=True)
             launcher = app_dir / "launch-reeltag-qt.sh"
-            launcher.write_bytes(
-                (project / "launch-reeltag-qt.sh").read_bytes()
-            )
+            launcher.write_bytes((project / "launch-reeltag-qt.sh").read_bytes())
             launcher.chmod(0o755)
             fake_python = Path(home) / "fake-python"
             fake_python.write_text(
@@ -140,8 +121,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertEqual(
                 log_file.read_text(encoding="utf-8"),
-                "latest startup failure\n"
-                "python path: /custom/python/site-packages\n",
+                "latest startup failure\npython path: /custom/python/site-packages\n",
             )
 
     def test_qt_frontend_starts_without_tkinter_ui(self) -> None:
@@ -170,9 +150,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     time.sleep(0.05)
                 if process.poll() is not None:
                     _, error_output = process.communicate()
-                    self.fail(
-                        "Qt frontend exited during startup: " + error_output
-                    )
+                    self.fail("Qt frontend exited during startup: " + error_output)
             finally:
                 process.terminate()
                 try:
@@ -182,16 +160,14 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     process.communicate()
 
             database = (
-                Path(temporary_directory)
-                / "data"
-                / "reeltag"
-                / ".video-tags.sqlite3"
+                Path(temporary_directory) / "data" / "reeltag" / ".video-tags.sqlite3"
             )
             self.assertTrue(database.is_file())
 
     def test_playback_and_relocated_controls_keep_their_actions(self) -> None:
         try:
             from PySide6 import QtCore, QtWidgets
+
             import reeltag_core as ReelTag
             import ReelTagQt
         except ImportError as error:
@@ -216,8 +192,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     return next(
                         button
                         for button in parent.findChildren(QtWidgets.QPushButton)
-                        if button.text() == label
-                        and not button.property("navigation")
+                        if button.text() == label and not button.property("navigation")
                     )
 
                 for label in ("Choose other...", "Play all", "Add to playlist"):
@@ -232,7 +207,8 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     window.player_picker.width(),
                     window.player_picker.fontMetrics().horizontalAdvance(
                         "System default"
-                    ) + 35,
+                    )
+                    + 35,
                 )
 
                 window._display_videos([(path, "") for path in videos])
@@ -318,9 +294,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
     def test_portable_builder_packages_qt_and_its_icon(self) -> None:
         project = Path(__file__).resolve().parents[1]
         source = (project / "build-portable.py").read_text(encoding="utf-8")
-        requirements = (project / "requirements-build.txt").read_text(
-            encoding="utf-8"
-        )
+        requirements = (project / "requirements-build.txt").read_text(encoding="utf-8")
 
         self.assertIn('PROJECT_DIR / "ReelTagQt.py"', source)
         self.assertIn('PROJECT_DIR / "assets" / "reeltag.png"', source)

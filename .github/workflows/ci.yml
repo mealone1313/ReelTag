@@ -35,7 +35,12 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-qt.txt
+          python -m pip install -r requirements-dev.txt
+
+      - name: Check lint and formatting
+        run: |
+          ruff check .
+          ruff format --check .
 
       - name: Run tests
         run: |

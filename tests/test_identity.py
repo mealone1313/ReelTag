@@ -1,16 +1,6 @@
 import tempfile
 import unittest
-import sqlite3
-import shutil
-import socket
-import socketserver
-import subprocess
-import threading
-import os
-import time
-from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote, unquote
 from unittest import mock
 
 import reeltag_core as ReelTag

@@ -11,15 +11,17 @@ from pathlib import Path
 class PortableWorkflowTests(unittest.TestCase):
     def test_windows_build_uses_chocolatey_package_binaries(self) -> None:
         project = Path(__file__).resolve().parents[1]
-        workflow = (project / ".github" / "workflows" / "portable-builds.yml").read_text(
-            encoding="utf-8"
-        )
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
 
         self.assertIn("Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools'", workflow)
         self.assertIn("-Filter ffmpeg.exe -File -Recurse", workflow)
         self.assertIn("$ffmpeg.Count -ne 1", workflow)
         self.assertIn("Join-Path $ffmpeg[0].DirectoryName 'ffprobe.exe'", workflow)
-        self.assertIn("--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow)
+        self.assertIn(
+            "--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow
+        )
         self.assertIn("if: runner.os == 'Linux'", workflow)
 
     def test_build_matrix_targets_windows_and_linux_only(self) -> None:
@@ -35,9 +37,9 @@ class PortableWorkflowTests(unittest.TestCase):
 
     def test_portable_packages_are_archived_with_complete_contents(self) -> None:
         project = Path(__file__).resolve().parents[1]
-        workflow = (project / ".github" / "workflows" / "portable-builds.yml").read_text(
-            encoding="utf-8"
-        )
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
 
         self.assertIn("Compress-Archive", workflow)
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
@@ -49,9 +51,9 @@ class PortableWorkflowTests(unittest.TestCase):
     )
     def test_linux_archive_step_includes_package_contents(self) -> None:
         project = Path(__file__).resolve().parents[1]
-        workflow = (project / ".github" / "workflows" / "portable-builds.yml").read_text(
-            encoding="utf-8"
-        )
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
         step = workflow.split("      - name: Archive portable package on Linux\n", 1)[1]
         command = step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
 
@@ -69,7 +71,9 @@ class PortableWorkflowTests(unittest.TestCase):
             )
 
             with tarfile.open(root / "Reeltag-Linux-x64.tar.gz") as archive:
-                self.assertIn(f"{package.name}/_internal/library.so", archive.getnames())
+                self.assertIn(
+                    f"{package.name}/_internal/library.so", archive.getnames()
+                )
                 self.assertIn(f"{package.name}/.hidden", archive.getnames())
 
 
