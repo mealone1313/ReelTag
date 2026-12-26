@@ -1,16 +1,8 @@
 import tempfile
-import unittest
-import sqlite3
-import shutil
-import socket
-import socketserver
-import subprocess
 import threading
-import os
-import time
+import unittest
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote, unquote
 from unittest import mock
 
 import reeltag_core as ReelTag
@@ -31,7 +23,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             missing.unlink()
             no_hash = root / "no-hash.mp4"
             with closing(ReelTag.connect_database(db)) as connection, connection:
-                connection.execute("INSERT INTO videos(path) VALUES (?)", (str(no_hash),))
+                connection.execute(
+                    "INSERT INTO videos(path) VALUES (?)", (str(no_hash),)
+                )
                 connection.execute(
                     "INSERT INTO video_tags(video_path, tag) VALUES (?, ?)",
                     (str(no_hash), "saved"),
@@ -39,7 +33,10 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             unavailable = ReelTag.get_unavailable_videos(db)
             self.assertEqual(
                 set(unavailable),
-                {(str(missing), "favorite", "Missing"), (str(no_hash), "saved", "Missing; no hash")},
+                {
+                    (str(missing), "favorite", "Missing"),
+                    (str(no_hash), "saved", "Missing; no hash"),
+                },
             )
 
     def test_only_selected_matching_missing_video_is_relinked(self) -> None:
@@ -81,7 +78,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             ReelTag.add_video_tags(db, str(original), ["keep"])
             duplicate = root / "duplicate.mp4"
             duplicate.write_bytes(b"original")
-            result = ReelTag.relink_selected_videos(db, [str(duplicate)], threading.Event())
+            result = ReelTag.relink_selected_videos(
+                db, [str(duplicate)], threading.Event()
+            )
             self.assertEqual(result.skipped, 1)
             self.assertEqual(ReelTag.get_video_tags(db, str(original)), ["keep"])
 
@@ -90,10 +89,14 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             ReelTag.add_video_tags(db, str(destination), ["different"])
             original.unlink()
             destination.write_bytes(b"original")
-            result = ReelTag.relink_selected_videos(db, [str(destination)], threading.Event())
+            result = ReelTag.relink_selected_videos(
+                db, [str(destination)], threading.Event()
+            )
             self.assertEqual(result.skipped, 1)
             self.assertEqual(ReelTag.get_video_tags(db, str(original)), ["keep"])
-            self.assertEqual(ReelTag.get_video_tags(db, str(destination)), ["different"])
+            self.assertEqual(
+                ReelTag.get_video_tags(db, str(destination)), ["different"]
+            )
 
     def test_missing_hash_and_file_errors_do_not_modify_library(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -104,7 +107,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             candidate = root / "candidate.mp4"
             candidate.write_bytes(b"video")
             with closing(ReelTag.connect_database(db)) as connection, connection:
-                connection.execute("INSERT INTO videos(path) VALUES (?)", (str(missing),))
+                connection.execute(
+                    "INSERT INTO videos(path) VALUES (?)", (str(missing),)
+                )
                 connection.execute(
                     "INSERT INTO video_tags(video_path, tag) VALUES (?, ?)",
                     (str(missing), "saved"),
@@ -193,12 +198,17 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             (folders[0] / "bird-link.mp4").symlink_to(new_paths[2])
             updates = []
             result = ReelTag.scan_folders_for_displaced_videos(
-                db, [folders[0], nested, folders[1], folders[0]],
-                threading.Event(), updates.append,
+                db,
+                [folders[0], nested, folders[1], folders[0]],
+                threading.Event(),
+                updates.append,
             )
             self.assertEqual(
                 result.relinked,
-                {str(old_paths[0]): str(new_paths[0]), str(old_paths[1]): str(new_paths[1])},
+                {
+                    str(old_paths[0]): str(new_paths[0]),
+                    str(old_paths[1]): str(new_paths[1]),
+                },
             )
             self.assertEqual(result.added, [str(nested / "unknown.mp4")])
             self.assertEqual(result.errors, [])
@@ -246,12 +256,22 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                 destinations.append(new)
             updates = []
             result = ReelTag.scan_folders_for_displaced_videos(
-                db, [folder], threading.Event(), updates.append,
-                [destinations[0], destinations[1], destinations[1], outside / "missing.mp4"],
+                db,
+                [folder],
+                threading.Event(),
+                updates.append,
+                [
+                    destinations[0],
+                    destinations[1],
+                    destinations[1],
+                    outside / "missing.mp4",
+                ],
             )
             self.assertEqual(len(result.relinked), 2)
             self.assertEqual(len(result.errors), 1)
-            self.assertEqual(ReelTag.get_video_tags(db, str(destinations[1])), ["tag-1"])
+            self.assertEqual(
+                ReelTag.get_video_tags(db, str(destinations[1])), ["tag-1"]
+            )
             self.assertEqual(ReelTag.get_video_tags(db, str(originals[2])), ["tag-2"])
             self.assertEqual([u for u in updates if u.phase == "hashing"][-1].total, 2)
 
@@ -291,21 +311,30 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             other.write_bytes(b"avi")
             updates = []
             result = ReelTag.scan_folders_for_displaced_videos(
-                db, [root], threading.Event(), updates.append,
-                [other, file_moved, explicit_mkv_moved]
+                db,
+                [root],
+                threading.Event(),
+                updates.append,
+                [other, file_moved, explicit_mkv_moved],
             )
-            self.assertEqual(result.relinked, {
-                str(old): str(moved), str(mov_old): str(mov_moved),
-                str(file_old): str(file_moved),
-                str(mkv_old): str(mkv_moved),
-                str(explicit_mkv_old): str(explicit_mkv_moved),
-            })
+            self.assertEqual(
+                result.relinked,
+                {
+                    str(old): str(moved),
+                    str(mov_old): str(mov_moved),
+                    str(file_old): str(file_moved),
+                    str(mkv_old): str(mkv_moved),
+                    str(explicit_mkv_old): str(explicit_mkv_moved),
+                },
+            )
             self.assertEqual(len(result.errors), 1)
             self.assertIn("Only MP4, MOV, and MKV files", result.errors[0])
             self.assertEqual(ReelTag.get_video_tags(db, str(mov_moved)), ["mov"])
             self.assertEqual(ReelTag.get_video_tags(db, str(file_moved)), ["explicit"])
             self.assertEqual(ReelTag.get_video_tags(db, str(mkv_moved)), ["mkv"])
-            self.assertEqual(ReelTag.get_video_tags(db, str(explicit_mkv_moved)), ["explicit mkv"])
+            self.assertEqual(
+                ReelTag.get_video_tags(db, str(explicit_mkv_moved)), ["explicit mkv"]
+            )
             self.assertEqual([u for u in updates if u.phase == "hashing"][-1].total, 5)
 
     def test_scan_adds_new_video_hashes_without_missing_entries(self) -> None:
@@ -318,8 +347,11 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             nested = folder / "nested"
             nested.mkdir()
             videos = [
-                folder / "one.mp4", nested / "two.mov", root / "three.MOV",
-                nested / "four.mkv", root / "five.MKV",
+                folder / "one.mp4",
+                nested / "two.mov",
+                root / "three.MOV",
+                nested / "four.mkv",
+                root / "five.MKV",
             ]
             for index, video in enumerate(videos):
                 video.write_bytes(f"new video {index}".encode())
@@ -328,8 +360,10 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             duplicate.write_bytes(videos[2].read_bytes())
 
             result = ReelTag.scan_folders_for_displaced_videos(
-                db, [folder, nested], threading.Event(),
-                files=[videos[2], videos[2], videos[4]]
+                db,
+                [folder, nested],
+                threading.Event(),
+                files=[videos[2], videos[2], videos[4]],
             )
 
             self.assertEqual(set(result.added), {str(video) for video in videos})
@@ -338,7 +372,8 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             with closing(ReelTag.connect_database(db)) as connection:
                 rows = dict(connection.execute("SELECT path, file_hash FROM videos"))
             self.assertEqual(
-                rows, {str(video): ReelTag.hash_video_file(str(video)) for video in videos}
+                rows,
+                {str(video): ReelTag.hash_video_file(str(video)) for video in videos},
             )
             again = ReelTag.scan_folders_for_displaced_videos(
                 db, [folder], threading.Event(), files=[videos[2], videos[4]]
@@ -348,7 +383,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             self.assertEqual(ReelTag.get_library_video_count(db), 5)
             another = folder / "another.MP4"
             another.write_bytes(b"another video")
-            later = ReelTag.scan_folder_for_displaced_videos(db, folder, threading.Event())
+            later = ReelTag.scan_folder_for_displaced_videos(
+                db, folder, threading.Event()
+            )
             self.assertEqual(later.added, [str(another)])
             self.assertEqual(ReelTag.get_library_video_count(db), 6)
 
@@ -365,8 +402,12 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             self.assertEqual(cancelled.added, [])
             self.assertEqual(ReelTag.get_library_video_count(db), 0)
 
-            with mock.patch.object(ReelTag, "hash_video_file", side_effect=OSError("read failed")):
-                failed = ReelTag.scan_folder_for_displaced_videos(db, root, threading.Event())
+            with mock.patch.object(
+                ReelTag, "hash_video_file", side_effect=OSError("read failed")
+            ):
+                failed = ReelTag.scan_folder_for_displaced_videos(
+                    db, root, threading.Event()
+                )
             self.assertEqual(failed.added, [])
             self.assertIn("read failed", failed.errors[0])
 
@@ -375,7 +416,9 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                     "CREATE TRIGGER reject_insert BEFORE INSERT ON videos "
                     "BEGIN SELECT RAISE(ABORT, 'insert rejected'); END"
                 )
-            failed = ReelTag.scan_folder_for_displaced_videos(db, root, threading.Event())
+            failed = ReelTag.scan_folder_for_displaced_videos(
+                db, root, threading.Event()
+            )
             self.assertEqual(failed.added, [])
             self.assertIn("insert rejected", failed.errors[0])
             self.assertEqual(ReelTag.get_library_video_count(db), 0)
@@ -394,8 +437,12 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                 video.write_bytes(b"after, with a different size")
                 return digest
 
-            with mock.patch.object(ReelTag, "hash_video_file", side_effect=change_during_hash):
-                result = ReelTag.scan_folder_for_displaced_videos(db, root, threading.Event())
+            with mock.patch.object(
+                ReelTag, "hash_video_file", side_effect=change_during_hash
+            ):
+                result = ReelTag.scan_folder_for_displaced_videos(
+                    db, root, threading.Event()
+                )
             self.assertEqual(result.added, [])
             self.assertIn("changed while", result.errors[0])
 
@@ -406,12 +453,13 @@ class RelinkSelectedVideoTests(unittest.TestCase):
                 stop.set()
                 return digest
 
-            with mock.patch.object(ReelTag, "hash_video_file", side_effect=cancel_during_hash):
+            with mock.patch.object(
+                ReelTag, "hash_video_file", side_effect=cancel_during_hash
+            ):
                 result = ReelTag.scan_folder_for_displaced_videos(db, root, stop)
             self.assertEqual(result.added, [])
             self.assertEqual(result.errors, [])
             self.assertEqual(ReelTag.get_library_video_count(db), 0)
-
 
     def test_scan_reports_folder_errors_and_respects_cancellation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -429,14 +477,18 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             self.assertEqual(result.relinked, {})
             self.assertEqual(ReelTag.get_video_tags(db, str(old)), ["favorite"])
             with self.assertRaises(NotADirectoryError):
-                ReelTag.scan_folder_for_displaced_videos(db, root / "absent", threading.Event())
+                ReelTag.scan_folder_for_displaced_videos(
+                    db, root / "absent", threading.Event()
+                )
             error = PermissionError(13, "Permission denied", str(root / "private"))
+
             def failing_walk(folder, onerror):
                 onerror(error)
                 return iter(())
+
             with mock.patch.object(ReelTag.os, "walk", side_effect=failing_walk):
-                result = ReelTag.scan_folder_for_displaced_videos(db, root, threading.Event())
+                result = ReelTag.scan_folder_for_displaced_videos(
+                    db, root, threading.Event()
+                )
             self.assertEqual(len(result.errors), 1)
             self.assertIn("Permission denied", result.errors[0])
-
-

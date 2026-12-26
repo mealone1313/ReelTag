@@ -1,17 +1,8 @@
+import shutil
+import subprocess
 import tempfile
 import unittest
-import sqlite3
-import shutil
-import socket
-import socketserver
-import subprocess
-import threading
-import os
-import time
-from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote, unquote
-from unittest import mock
 
 import reeltag_core as ReelTag
 
@@ -46,6 +37,9 @@ class ThumbnailGenerationTests(unittest.TestCase):
                     self.assertTrue(thumbnail.startswith(b"\x89PNG\r\n\x1a\n"))
                     self.assertEqual(
                         {path.name for path in root.iterdir()},
-                        {f"video{suffix}" for suffix in (".mp4", ".mov", ".mkv")
-                         if (root / f"video{suffix}").exists()},
+                        {
+                            f"video{suffix}"
+                            for suffix in (".mp4", ".mov", ".mkv")
+                            if (root / f"video{suffix}").exists()
+                        },
                     )

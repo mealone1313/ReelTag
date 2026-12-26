@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-import random
 import os
+import random
 import sqlite3
 import subprocess
 import sys
@@ -264,31 +264,21 @@ def main() -> None:
             self.results.setContextMenuPolicy(
                 QtCore.Qt.ContextMenuPolicy.CustomContextMenu
             )
-            self.results.customContextMenuRequested.connect(
-                self.show_results_menu
-            )
+            self.results.customContextMenuRequested.connect(self.show_results_menu)
             self.results.itemSelectionChanged.connect(self.on_selection_changed)
-            self.results.itemDoubleClicked.connect(
-                lambda _item: self.play_selected()
-            )
+            self.results.itemDoubleClicked.connect(lambda _item: self.play_selected())
             self.results.verticalHeader().setVisible(False)
             self.results.setAlternatingRowColors(True)
             self.results.setIconSize(QtCore.QSize(96, 54))
             header_view = self.results.horizontalHeader()
-            header_view.setSectionResizeMode(
-                0, QtWidgets.QHeaderView.ResizeMode.Fixed
-            )
+            header_view.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Fixed)
             header_view.resizeSection(0, 150)
             header_view.setSectionResizeMode(
                 1, QtWidgets.QHeaderView.ResizeMode.Stretch
             )
-            header_view.setSectionResizeMode(
-                2, QtWidgets.QHeaderView.ResizeMode.Fixed
-            )
+            header_view.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Fixed)
             header_view.resizeSection(2, 220)
-            header_view.setSectionResizeMode(
-                3, QtWidgets.QHeaderView.ResizeMode.Fixed
-            )
+            header_view.setSectionResizeMode(3, QtWidgets.QHeaderView.ResizeMode.Fixed)
             header_view.resizeSection(3, 250)
             results_layout.addWidget(self.results, 1)
             main_layout.addWidget(results_card, 1)
@@ -498,6 +488,7 @@ def main() -> None:
             failed: Callable[[str], None] | None = None,
         ) -> None:
             task = BackgroundTask(operation, *args)
+
             def completed(result: object) -> None:
                 self._task_finished(task)
                 finished(result)
@@ -510,9 +501,7 @@ def main() -> None:
                     failed(message)
 
             task.signals.finished.connect(completed)
-            task.signals.failed.connect(
-                failed_operation
-            )
+            task.signals.failed.connect(failed_operation)
             self.tasks.append(task)
             self.task_pool.start(task)
 
@@ -547,9 +536,7 @@ def main() -> None:
                     )
                 elif self.imported_paths:
                     self._display_videos(
-                        ReelTag.get_videos_by_paths(
-                            self.db_path, self.imported_paths
-                        )
+                        ReelTag.get_videos_by_paths(self.db_path, self.imported_paths)
                     )
             except (OSError, sqlite3.Error, RuntimeError) as error:
                 self._show_error("Video library unavailable", str(error))
@@ -567,9 +554,7 @@ def main() -> None:
                 self._display_videos(
                     ReelTag.search_videos(self.db_path, query, category)
                 )
-                self.status_label.setText(
-                    f"Found {self.results.rowCount()} video(s)."
-                )
+                self.status_label.setText(f"Found {self.results.rowCount()} video(s).")
             except (OSError, sqlite3.Error, RuntimeError) as error:
                 self._show_error("Search failed", str(error))
 
@@ -655,9 +640,7 @@ def main() -> None:
                 f"{len(paths)} selected" if len(paths) > 1 else "1 selected"
             )
             self.current_video = paths[0]
-            self.current_video_label.setText(
-                f"Current video: {Path(paths[0]).name}"
-            )
+            self.current_video_label.setText(f"Current video: {Path(paths[0]).name}")
 
         def selected_paths(self) -> list[str]:
             paths = []
@@ -685,9 +668,7 @@ def main() -> None:
             self.status_label.setText(
                 f"Adding {len(paths)} video(s). Hashing files may take a while..."
             )
-            QtWidgets.QApplication.setOverrideCursor(
-                QtCore.Qt.CursorShape.WaitCursor
-            )
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
             self._run_task(
                 ReelTag.register_videos,
                 self.db_path,
@@ -719,9 +700,7 @@ def main() -> None:
 
         def _entered_tags(self) -> list[str] | None:
             tags = [
-                tag.strip()
-                for tag in self.tag_entry.text().split(",")
-                if tag.strip()
+                tag.strip() for tag in self.tag_entry.text().split(",") if tag.strip()
             ]
             if not tags:
                 self._show_info(
@@ -745,9 +724,7 @@ def main() -> None:
                 ReelTag.add_tags_to_videos(self.db_path, paths, tags)
                 self.tag_entry.clear()
                 self.refresh()
-                self.status_label.setText(
-                    f"Added tags to {len(paths)} video(s)."
-                )
+                self.status_label.setText(f"Added tags to {len(paths)} video(s).")
             except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
                 self._show_error("Could not save tags", str(error))
 
@@ -762,23 +739,17 @@ def main() -> None:
             if tags is None:
                 return
             try:
-                removed = ReelTag.remove_video_tags(
-                    self.db_path, paths, tags
-                )
+                removed = ReelTag.remove_video_tags(self.db_path, paths, tags)
                 self.tag_entry.clear()
                 self.refresh()
-                self.status_label.setText(
-                    f"Removed {removed} tag assignment(s)."
-                )
+                self.status_label.setText(f"Removed {removed} tag assignment(s).")
             except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
                 self._show_error("Could not remove tags", str(error))
 
         def edit_video_tags(self) -> None:
             paths = self.selected_paths()
             if len(paths) != 1:
-                self._show_info(
-                    "Select a video", "Select one video to edit its tags."
-                )
+                self._show_info("Select a video", "Select one video to edit its tags.")
                 return
             path = paths[0]
             try:
@@ -810,9 +781,7 @@ def main() -> None:
                 return
             videos = [
                 (
-                    self.results.item(row, 0).data(
-                        QtCore.Qt.ItemDataRole.UserRole
-                    ),
+                    self.results.item(row, 0).data(QtCore.Qt.ItemDataRole.UserRole),
                     self.results.item(row, 2).text(),
                 )
                 for row in range(self.results.rowCount())
@@ -837,9 +806,7 @@ def main() -> None:
             if answer != QtWidgets.QMessageBox.StandardButton.Yes:
                 return
             try:
-                removed = ReelTag.remove_videos_from_library(
-                    self.db_path, paths
-                )
+                removed = ReelTag.remove_videos_from_library(self.db_path, paths)
                 self.imported_paths = [
                     path for path in self.imported_paths if path not in paths
                 ]
@@ -875,9 +842,7 @@ def main() -> None:
 
         def play_results(self) -> None:
             paths = [
-                self.results.item(row, 0).data(
-                    QtCore.Qt.ItemDataRole.UserRole
-                )
+                self.results.item(row, 0).data(QtCore.Qt.ItemDataRole.UserRole)
                 for row in range(self.results.rowCount())
             ]
             if not paths:
@@ -890,9 +855,7 @@ def main() -> None:
             command = self.player_by_label.get(label)
             try:
                 if label in ReelTag.VLC_HTTP_PORTS:
-                    started, port, password = self._start_vlc_interface(
-                        label, paths
-                    )
+                    started, port, password = self._start_vlc_interface(label, paths)
                     if not started:
                         ReelTag.replace_vlc_playlist(port, password, paths)
                 else:
@@ -900,9 +863,7 @@ def main() -> None:
                         ReelTag.build_player_argv(command, paths),
                         start_new_session=True,
                     )
-                self.status_label.setText(
-                    f"Sent {len(paths)} video(s) to {label}."
-                )
+                self.status_label.setText(f"Sent {len(paths)} video(s) to {label}.")
             except (
                 OSError,
                 RuntimeError,
@@ -942,9 +903,7 @@ def main() -> None:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 if process.poll() is not None:
-                    raise RuntimeError(
-                        f"{label} exited before its playlist was ready."
-                    )
+                    raise RuntimeError(f"{label} exited before its playlist was ready.")
                 try:
                     ReelTag.vlc_playlist_paths(port, password)
                     return True, port, password
@@ -954,9 +913,7 @@ def main() -> None:
 
         def add_results_to_playlist(self) -> None:
             paths = [
-                self.results.item(row, 0).data(
-                    QtCore.Qt.ItemDataRole.UserRole
-                )
+                self.results.item(row, 0).data(QtCore.Qt.ItemDataRole.UserRole)
                 for row in range(self.results.rowCount())
             ]
             if not paths:
@@ -969,21 +926,17 @@ def main() -> None:
                         "Adding to a running playlist is supported for VLC."
                     )
                 port = ReelTag.VLC_HTTP_PORTS[label]
-                password = (
-                    self._vlc_http_password or ReelTag.read_vlc_http_password()
-                )
+                password = self._vlc_http_password or ReelTag.read_vlc_http_password()
                 if password is None:
-                    added, skipped = ReelTag.append_paths_to_vlc_mpris_playlist(
-                        paths
-                    )
+                    added, skipped = ReelTag.append_paths_to_vlc_mpris_playlist(paths)
                 else:
                     try:
                         added, skipped = ReelTag.append_paths_to_vlc_playlist(
                             port, password, paths
                         )
                     except (ConnectionError, RuntimeError):
-                        added, skipped = (
-                            ReelTag.append_paths_to_vlc_mpris_playlist(paths)
+                        added, skipped = ReelTag.append_paths_to_vlc_mpris_playlist(
+                            paths
                         )
                 self.status_label.setText(
                     f"Added {added} video(s) to {label}; skipped {skipped}."
@@ -1004,9 +957,7 @@ def main() -> None:
             menu.addAction("Add tags", self.add_tags_to_selected)
             menu.addAction("Remove tags", self.remove_tags_from_selected)
             menu.addSeparator()
-            menu.addAction(
-                "Remove from library", self.remove_selected_from_library
-            )
+            menu.addAction("Remove from library", self.remove_selected_from_library)
             menu.exec(self.results.viewport().mapToGlobal(point))
 
         def relink_videos(self) -> None:
@@ -1020,9 +971,7 @@ def main() -> None:
                 "Scanning for displaced videos...", "Cancel", 0, 0, self
             )
             progress.setWindowTitle("Scanning for displaced videos")
-            progress.setWindowModality(
-                QtCore.Qt.WindowModality.ApplicationModal
-            )
+            progress.setWindowModality(QtCore.Qt.WindowModality.ApplicationModal)
             progress.show()
             progress.canceled.connect(stop.set)
             self._run_task(
@@ -1032,9 +981,7 @@ def main() -> None:
                 stop,
                 None,
                 [],
-                finished=lambda result: self._relink_finished(
-                    result, progress, stop
-                ),
+                finished=lambda result: self._relink_finished(result, progress, stop),
                 failed=lambda message: self._relink_failed(message, progress),
             )
 

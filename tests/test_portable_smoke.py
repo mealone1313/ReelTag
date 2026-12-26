@@ -12,8 +12,11 @@ class PortableSmokeTests(unittest.TestCase):
     def create_package(self, root: Path) -> Path:
         suffix = ".exe" if os.name == "nt" else ""
         for name in (
-            f"Reeltag{suffix}", ".reeltag-portable", "VLC-extension/reeltag.lua",
-            "_internal/assets/reeltag.png", f"tools/ffmpeg{suffix}",
+            f"Reeltag{suffix}",
+            ".reeltag-portable",
+            "VLC-extension/reeltag.lua",
+            "_internal/assets/reeltag.png",
+            f"tools/ffmpeg{suffix}",
             f"tools/ffprobe{suffix}",
         ):
             path = root / name
@@ -33,7 +36,9 @@ class PortableSmokeTests(unittest.TestCase):
             process.poll.return_value = 1
             with (
                 mock.patch.object(smoke_portable.subprocess, "run") as run,
-                mock.patch.object(smoke_portable.subprocess, "Popen", return_value=process),
+                mock.patch.object(
+                    smoke_portable.subprocess, "Popen", return_value=process
+                ),
                 self.assertRaisesRegex(RuntimeError, "exited during startup"),
             ):
                 smoke_portable.smoke_test(package)
@@ -49,7 +54,8 @@ class PortableSmokeTests(unittest.TestCase):
             def start(*args, **kwargs):
                 database = (
                     Path(kwargs["env"]["REELTAG_PORTABLE_ROOT"])
-                    / "ReeltagData" / ".video-tags.sqlite3"
+                    / "ReeltagData"
+                    / ".video-tags.sqlite3"
                 )
                 database.parent.mkdir(parents=True)
                 database.touch()
@@ -61,7 +67,9 @@ class PortableSmokeTests(unittest.TestCase):
                 mock.patch.object(
                     smoke_portable.subprocess, "Popen", side_effect=start
                 ) as popen,
-                mock.patch.object(smoke_portable.time, "monotonic", side_effect=[0, 0, 0, 1, 4]),
+                mock.patch.object(
+                    smoke_portable.time, "monotonic", side_effect=[0, 0, 0, 1, 4]
+                ),
                 mock.patch.object(smoke_portable.time, "sleep"),
             ):
                 smoke_portable.smoke_test(package)

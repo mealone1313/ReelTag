@@ -10,7 +10,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 PROJECT_DIR = Path(__file__).resolve().parent
 
 
@@ -133,7 +132,9 @@ def main() -> int:
     if system not in ("windows", "linux", "darwin"):
         parser.error("Portable builds must be run on Windows, Linux, or macOS.")
     if not shutil.which("pyinstaller"):
-        parser.error("PyInstaller is missing; run: python -m pip install -r requirements-build.txt")
+        parser.error(
+            "PyInstaller is missing; run: python -m pip install -r requirements-build.txt"
+        )
 
     output = args.output.expanduser().resolve()
     build_root = PROJECT_DIR / "build" / "portable"
@@ -158,9 +159,7 @@ def main() -> int:
         "--specpath",
         str(work_path),
         "--add-data",
-        os.pathsep.join(
-            (str(PROJECT_DIR / "assets" / "reeltag.png"), "assets")
-        ),
+        os.pathsep.join((str(PROJECT_DIR / "assets" / "reeltag.png"), "assets")),
     ]
     if system == "windows":
         command += ["--icon", str(PROJECT_DIR / "assets" / "reeltag.ico")]

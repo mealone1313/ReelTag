@@ -7,6 +7,8 @@
 - Run `python3 -m unittest discover -s tests`.
 - Run `python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py
   build-portable.py tests/*.py` and `bash -n install-video-tags.sh`.
+- Run `ruff check .` and `ruff format --check .` after installing
+  `requirements-dev.txt`.
 - Update the README when commands, file locations, supported behavior, or UI
   labels change.
 - Do not include generated packages, virtual environments, caches, databases,

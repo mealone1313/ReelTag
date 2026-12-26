@@ -9,6 +9,7 @@ All notable changes to this project are documented here, following
 - CI workflow running tests and syntax checks on pushes and pull requests.
 - Issue and pull request templates.
 - README links and first-run instructions for released Linux and Windows packages.
+- Ruff lint and formatting checks for development and CI.
 
 ### Changed
 - Moved media-player and playback controls to the sidebar, and selection and

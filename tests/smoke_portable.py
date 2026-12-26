@@ -40,18 +40,23 @@ def smoke_test(package: Path) -> None:
             "DYLD_LIBRARY_PATH",
         ):
             environment.pop(inherited_name, None)
-        environment.update({
-            "QT_QPA_PLATFORM": "offscreen",
-            "REELTAG_PORTABLE_ROOT": str(root),
-            "XDG_CONFIG_HOME": str(root / "config"),
-            "XDG_CACHE_HOME": str(root / "cache"),
-        })
+        environment.update(
+            {
+                "QT_QPA_PLATFORM": "offscreen",
+                "REELTAG_PORTABLE_ROOT": str(root),
+                "XDG_CONFIG_HOME": str(root / "config"),
+                "XDG_CACHE_HOME": str(root / "cache"),
+            }
+        )
         database = root / "ReeltagData" / ".video-tags.sqlite3"
         log_path = root / "startup.log"
         with log_path.open("w+", encoding="utf-8") as log:
             process = subprocess.Popen(
-                [str(executable)], cwd=package, env=environment,
-                stdout=log, stderr=subprocess.STDOUT,
+                [str(executable)],
+                cwd=package,
+                env=environment,
+                stdout=log,
+                stderr=subprocess.STDOUT,
             )
             try:
                 deadline = time.monotonic() + 30
@@ -67,7 +72,9 @@ def smoke_test(package: Path) -> None:
                         elif time.monotonic() - ready_since >= 3:
                             return
                     time.sleep(0.1)
-                raise RuntimeError("Portable application did not initialize its library")
+                raise RuntimeError(
+                    "Portable application did not initialize its library"
+                )
             except RuntimeError as error:
                 log.flush()
                 log.seek(0)
