@@ -114,6 +114,7 @@ uses zlib but does not include network support or external-library codecs.
 VLC is installed separately. Tagged Linux and Windows artifacts
 are also produced by `.github/workflows/portable-builds.yml`. CI builds and
 smoke-tests the Linux and Windows packages on their target platforms. The Linux
+package is built on Ubuntu 22.04 so it can run on Ubuntu 22.04 and newer. The Linux
 artifact includes the FFmpeg and zlib licenses and FFmpeg source and
 configuration details.
 

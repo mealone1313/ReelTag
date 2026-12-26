@@ -28,7 +28,7 @@ class PortableWorkflowTests(unittest.TestCase):
         workflow = workflow_path.read_text(encoding="utf-8")
 
         self.assertIn("os: windows-latest", workflow)
-        self.assertIn("os: ubuntu-latest", workflow)
+        self.assertIn("os: ubuntu-22.04", workflow)
         self.assertEqual(workflow.count("            os:"), 2)
         self.assertNotIn("macOS", workflow)
         self.assertNotIn("macos", workflow)

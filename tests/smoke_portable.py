@@ -34,7 +34,12 @@ def smoke_test(package: Path) -> None:
     with tempfile.TemporaryDirectory() as temporary_directory:
         root = Path(temporary_directory)
         environment = os.environ.copy()
-        environment.pop("REELTAG_DATA_DIR", None)
+        for inherited_name in (
+            "REELTAG_DATA_DIR",
+            "LD_LIBRARY_PATH",
+            "DYLD_LIBRARY_PATH",
+        ):
+            environment.pop(inherited_name, None)
         environment.update({
             "QT_QPA_PLATFORM": "offscreen",
             "REELTAG_PORTABLE_ROOT": str(root),
