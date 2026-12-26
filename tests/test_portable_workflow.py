@@ -45,6 +45,20 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
 
+    def test_tagged_windows_release_is_signed_and_verified(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("name: Sign Windows executable", workflow)
+        self.assertIn("github.ref_type == 'tag'", workflow)
+        self.assertIn("WINDOWS_SIGNING_CERTIFICATE", workflow)
+        self.assertIn("WINDOWS_SIGNING_PASSWORD", workflow)
+        self.assertIn("signtool.exe", workflow)
+        self.assertIn(" /fd SHA256 /td SHA256 /tr ", workflow)
+        self.assertIn(" verify /pa /v ", workflow)
+
     @unittest.skipUnless(
         os.name == "posix" and shutil.which("bash") and shutil.which("tar"),
         "Linux archive step requires bash and tar",

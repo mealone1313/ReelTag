@@ -14,6 +14,18 @@
 - Do not include generated packages, virtual environments, caches, databases,
   private video paths, credentials, tokens, or other personal data.
 
+## Windows release signing
+
+Tagged Windows builds require two repository Actions secrets:
+
+- `WINDOWS_SIGNING_CERTIFICATE`: a base64-encoded `.pfx` Authenticode
+  certificate.
+- `WINDOWS_SIGNING_PASSWORD`: the certificate password.
+
+Store the certificate only in the protected GitHub secret, never in the
+repository. The tagged build signs and verifies `Reeltag.exe` with SHA-256 and
+a DigiCert RFC 3161 timestamp before creating the release archive.
+
 ## AI-assisted contributions
 
 AI tools may assist with a contribution, but the person submitting the change

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Authenticode signing and verification for tagged Windows releases.
 - Light and dark interface screenshots using generated sample data.
 - CI workflow running tests and syntax checks on pushes and pull requests.
 - Issue and pull request templates.

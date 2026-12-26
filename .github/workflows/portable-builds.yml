@@ -104,6 +104,40 @@ jobs:
           }
           python build-portable.py --require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName
 
+      - name: Sign Windows executable
+        if: runner.os == 'Windows' && github.ref_type == 'tag'
+        env:
+          WINDOWS_SIGNING_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        shell: pwsh
+        run: |
+          if (-not $env:WINDOWS_SIGNING_CERTIFICATE -or -not $env:WINDOWS_SIGNING_PASSWORD) {
+            throw "Tagged Windows releases require WINDOWS_SIGNING_CERTIFICATE and WINDOWS_SIGNING_PASSWORD repository secrets."
+          }
+          $certificate = Join-Path $env:RUNNER_TEMP "reeltag-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE))
+            $signtool = Join-Path "${env:ProgramFiles(x86)}" "Windows Kits/10/bin"
+            $signtool = Get-ChildItem $signtool -Filter signtool.exe -File -Recurse |
+              Where-Object FullName -Like "*\x64\*" | Sort-Object FullName -Descending |
+              Select-Object -First 1
+            if (-not $signtool) {
+              throw "Could not find the x64 Windows SDK signtool.exe."
+            }
+            $executable = Get-Item dist/Reeltag-Portable-Windows-*/Reeltag.exe
+            & $signtool.FullName sign /f $certificate /p $env:WINDOWS_SIGNING_PASSWORD `
+              /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" $executable.FullName
+            if ($LASTEXITCODE -ne 0) {
+              throw "signtool failed to sign Reeltag.exe."
+            }
+            & $signtool.FullName verify /pa /v $executable.FullName
+            if ($LASTEXITCODE -ne 0) {
+              throw "The Windows Authenticode signature could not be verified."
+            }
+          } finally {
+            Remove-Item $certificate -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Build portable package on Linux
         if: runner.os == 'Linux'
         run: |
