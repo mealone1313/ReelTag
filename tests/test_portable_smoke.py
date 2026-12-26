@@ -56,12 +56,16 @@ class PortableSmokeTests(unittest.TestCase):
                 return process
 
             with (
+                mock.patch.dict(os.environ, {"LD_LIBRARY_PATH": "/host/python/lib"}),
                 mock.patch.object(smoke_portable.subprocess, "run"),
-                mock.patch.object(smoke_portable.subprocess, "Popen", side_effect=start),
+                mock.patch.object(
+                    smoke_portable.subprocess, "Popen", side_effect=start
+                ) as popen,
                 mock.patch.object(smoke_portable.time, "monotonic", side_effect=[0, 0, 0, 1, 4]),
                 mock.patch.object(smoke_portable.time, "sleep"),
             ):
                 smoke_portable.smoke_test(package)
+            self.assertNotIn("LD_LIBRARY_PATH", popen.call_args.kwargs["env"])
             process.terminate.assert_called_once()
             process.wait.assert_called_once()
 

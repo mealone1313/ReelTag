@@ -51,7 +51,7 @@ jobs:
             os: windows-latest
             artifact: Reeltag-Windows-x64
           - name: Linux x64
-            os: ubuntu-latest
+            os: ubuntu-22.04
             artifact: Reeltag-Linux-x64
 
     steps:

@@ -15,6 +15,8 @@ All notable changes to this project are documented here, following
 - CI tests Python 3.10 and runs the FFmpeg, Lua, and VLC integration tests.
 - Linux and Windows portable packages are smoke-tested on their target platforms.
 - Linux portable builds require statically linked FFmpeg and ffprobe binaries.
+- Linux portable builds are produced on Ubuntu 22.04 and smoke-tested without
+  inheriting the build runner's shared-library paths.
 - Document that the desktop application runs from source rather than `pip install .`.
 
 ### Removed
