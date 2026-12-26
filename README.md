@@ -40,8 +40,8 @@ executable is not supported.
 3. Open the extracted `Reeltag-Portable-Windows-amd64` folder and run
    `Reeltag.exe`.
 
-Keep the complete extracted folder together. On the first launch, Windows may
-show a SmartScreen warning because the portable build is not code-signed.
+Keep the complete extracted folder together. Once signing credentials are
+configured, tagged releases are Authenticode-signed and timestamped.
 
 Both packages store their local library and settings in `ReeltagData/`. You do
 not need to install VLC unless you want playback, playlist, or live-tagging
