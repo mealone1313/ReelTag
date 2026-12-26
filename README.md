@@ -153,8 +153,9 @@ python -m pip install -r requirements-build.txt
 python build-portable.py --require-ffmpeg --ffmpeg-dir "path/to/portable-ffmpeg"
 ```
 
-A Windows build creates `Reeltag.exe`; a Linux build creates `Reeltag`; a macOS
-build creates `Reeltag.app`.
+The official CI matrix produces `Reeltag.exe` for Windows x64 and `Reeltag` for
+Linux x64. The build script also supports macOS locally and creates a
+`Reeltag.app`, but macOS is not currently published as a release artifact.
 Keep the complete generated folder from `dist/` together on the USB drive,
 including `tools/`, `_internal/`, `ReeltagData/`, and
 `VLC-extension/reeltag.lua`.
