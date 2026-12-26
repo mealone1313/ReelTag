@@ -9,6 +9,44 @@ searchable tags. It keeps only video paths, content hashes, and tags in a local
 SQLite database; video files and thumbnail images are never copied into the
 library.
 
+## Download and first run
+
+The easiest way to use Reeltag is the tested portable package from
+[GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
+Python, PySide6, and FFmpeg are already included.
+
+### Linux x64
+
+1. Download
+   [`Reeltag-Linux-x64.tar.gz`](https://github.com/mealone1313/ReelTag/releases/download/v0.1.3/Reeltag-Linux-x64.tar.gz).
+2. Extract the archive:
+
+   ```bash
+   tar -xzf Reeltag-Linux-x64.tar.gz
+   cd Reeltag-Portable-Linux-x86_64
+   ```
+
+3. Run `./Reeltag`.
+
+The Linux package is built on Ubuntu 22.04 and is intended for Ubuntu 22.04 or
+newer. Keep the complete extracted folder together; moving only the `Reeltag`
+executable is not supported.
+
+### Windows x64
+
+1. Download
+   [`Reeltag-Windows-x64.zip`](https://github.com/mealone1313/ReelTag/releases/download/v0.1.3/Reeltag-Windows-x64.zip).
+2. Right-click the ZIP file and choose **Extract All**.
+3. Open the extracted `Reeltag-Portable-Windows-amd64` folder and run
+   `Reeltag.exe`.
+
+Keep the complete extracted folder together. On the first launch, Windows may
+show a SmartScreen warning because the portable build is not code-signed.
+
+Both packages store their local library and settings in `ReeltagData/`. You do
+not need to install VLC unless you want playback, playlist, or live-tagging
+integration with VLC.
+
 ## Highlights
 
 - Search tags with OR, comma-separated terms, or `AND` matching.
@@ -111,7 +149,9 @@ The FFmpeg directory must provide the target operating system's `ffmpeg` and
 bundles require statically linked ELF binaries; the build rejects dynamically
 linked system binaries. The CI-built static FFmpeg supports local files and
 uses zlib but does not include network support or external-library codecs.
-VLC is installed separately. Tagged Linux and Windows artifacts
+VLC is installed separately. Download tested archives from
+[GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
+Tagged Linux and Windows artifacts
 are also produced by `.github/workflows/portable-builds.yml`. CI builds and
 smoke-tests the Linux and Windows packages on their target platforms. The Linux
 package is built on Ubuntu 22.04 so it can run on Ubuntu 22.04 and newer. The Linux
