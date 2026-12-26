@@ -10,6 +10,8 @@ All notable changes to this project are documented here, following
 - Issue and pull request templates.
 
 ### Changed
+- Moved media-player and playback controls to the sidebar, and selection and
+  shuffle controls to the search results card.
 - CI tests Python 3.10 and runs the FFmpeg, Lua, and VLC integration tests.
 - Linux and Windows portable packages are smoke-tested on their target platforms.
 - Linux portable builds require statically linked FFmpeg and ffprobe binaries.

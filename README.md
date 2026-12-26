@@ -133,7 +133,9 @@ External videos still require relinking when their host path changes.
      parent-folder names.
 4. Choose **Search** or press Enter. The results show thumbnails, count, and
    combined runtime when FFmpeg is available.
-5. Use **Shuffle**, **Play all**, or **Add to playlist**.
+5. Choose a **Media player** in the sidebar and use **Play all** or **Add to
+   playlist**. Use **Shuffle**, **Clear selection**, or **Remove from library**
+   in the search results area.
 
 Choose **Relink videos** to reconnect moved files or add unregistered videos.
 Scans support `.mp4`, `.mov`, and `.mkv` case-insensitively and do not follow

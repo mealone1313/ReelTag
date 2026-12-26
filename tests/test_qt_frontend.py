@@ -189,7 +189,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
             )
             self.assertTrue(database.is_file())
 
-    def test_play_selected_plays_every_selected_result(self) -> None:
+    def test_playback_and_relocated_controls_keep_their_actions(self) -> None:
         try:
             from PySide6 import QtCore, QtWidgets
             import reeltag_core as ReelTag
@@ -199,7 +199,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary_directory:
             db_path = Path(temporary_directory) / ".video-tags.sqlite3"
-            selected = ["/videos/first.mp4", "/videos/second.mp4"]
+            videos = ["/videos/first.mp4", "/videos/second.mp4"]
 
             def run_test(application: QtWidgets.QApplication) -> int:
                 window = next(
@@ -207,9 +207,35 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     for widget in application.topLevelWidgets()
                     if widget.windowTitle() == "Reeltag"
                 )
-                window._display_videos(
-                    [(path, "") for path in selected]
+                application.processEvents()
+                sidebar = window.findChild(QtWidgets.QFrame, "sidebar")
+                results_card = window.results.parentWidget()
+                self.assertIs(window.player_picker.parentWidget(), sidebar)
+
+                def button_in(parent: QtWidgets.QWidget, label: str):
+                    return next(
+                        button
+                        for button in parent.findChildren(QtWidgets.QPushButton)
+                        if button.text() == label
+                        and not button.property("navigation")
+                    )
+
+                for label in ("Choose other...", "Play all", "Add to playlist"):
+                    button = button_in(sidebar, label)
+                    self.assertTrue(sidebar.rect().contains(button.geometry()))
+                for label in ("Shuffle", "Clear selection", "Remove from library"):
+                    button_in(results_card, label)
+                self.assertTrue(
+                    sidebar.rect().contains(window.player_picker.geometry())
                 )
+                self.assertGreaterEqual(
+                    window.player_picker.width(),
+                    window.player_picker.fontMetrics().horizontalAdvance(
+                        "System default"
+                    ) + 35,
+                )
+
+                window._display_videos([(path, "") for path in videos])
                 selection_model = window.results.selectionModel()
                 flags = (
                     QtCore.QItemSelectionModel.SelectionFlag.Select
@@ -219,10 +245,42 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 selection_model.select(window.results.model().index(1, 0), flags)
                 played: list[list[str]] = []
                 window._play_videos = played.append
-
                 window.play_selected()
+                self.assertEqual(played, [videos])
+                played.clear()
+                button_in(sidebar, "Play all").click()
+                self.assertEqual(played, [videos])
+                errors = []
+                window._show_error = lambda title, message: errors.append(message)
+                button_in(sidebar, "Add to playlist").click()
+                self.assertIn("supported for VLC", errors[0])
 
-                self.assertEqual(played, [selected])
+                with mock.patch.object(
+                    QtWidgets.QFileDialog, "getOpenFileName", return_value=("", "")
+                ) as choose_file:
+                    button_in(sidebar, "Choose other...").click()
+                choose_file.assert_called_once()
+
+                with mock.patch.object(
+                    ReelTagQt.random, "shuffle", side_effect=list.reverse
+                ):
+                    button_in(results_card, "Shuffle").click()
+                self.assertEqual(
+                    window.results.item(0, 0).data(QtCore.Qt.ItemDataRole.UserRole),
+                    videos[1],
+                )
+                window.results.selectRow(0)
+                self.assertTrue(window.selected_paths())
+                button_in(results_card, "Clear selection").click()
+                self.assertFalse(window.selected_paths())
+                window.results.selectRow(0)
+                with mock.patch.object(
+                    QtWidgets.QMessageBox,
+                    "question",
+                    return_value=QtWidgets.QMessageBox.StandardButton.No,
+                ) as confirm:
+                    button_in(results_card, "Remove from library").click()
+                confirm.assert_called_once()
                 window.close()
                 return 0
 

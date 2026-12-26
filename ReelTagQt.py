@@ -114,6 +114,31 @@ def main() -> None:
                 button.setProperty("navigation", True)
                 button.clicked.connect(action)
                 sidebar_layout.addWidget(button)
+            sidebar_layout.addSpacing(16)
+            sidebar_layout.addWidget(QtWidgets.QLabel("Media player:"))
+            player_row = QtWidgets.QHBoxLayout()
+            self.player_picker = QtWidgets.QComboBox()
+            self.player_picker.addItems(list(self.player_by_label))
+            self.player_picker.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Fixed,
+            )
+            player_row.addWidget(self.player_picker, 1)
+            choose_player = QtWidgets.QPushButton("Choose other...")
+            choose_player.setProperty("sidebarAction", True)
+            choose_player.clicked.connect(self.choose_player)
+            player_row.addWidget(choose_player)
+            sidebar_layout.addLayout(player_row)
+            playback_row = QtWidgets.QHBoxLayout()
+            for label, action in (
+                ("Play all", self.play_results),
+                ("Add to playlist", self.add_results_to_playlist),
+            ):
+                button = QtWidgets.QPushButton(label)
+                button.setProperty("sidebarAction", True)
+                button.clicked.connect(action)
+                playback_row.addWidget(button)
+            sidebar_layout.addLayout(playback_row)
             sidebar_layout.addStretch()
             self.library_label = QtWidgets.QLabel("Library: 0 videos")
             self.library_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
@@ -171,31 +196,6 @@ def main() -> None:
             search_layout.addWidget(help_text, 2, 0, 1, 5)
             main_layout.addWidget(search_card)
 
-            actions = QtWidgets.QHBoxLayout()
-            for label, action in (
-                ("Shuffle", self.shuffle_results),
-                ("Play all", self.play_results),
-                ("Add to playlist", self.add_results_to_playlist),
-                ("Clear selection", self.clear_selection),
-                ("Remove from library", self.remove_selected_from_library),
-            ):
-                button = QtWidgets.QPushButton(label)
-                button.clicked.connect(action)
-                actions.addWidget(button)
-            actions.addStretch()
-            main_layout.addLayout(actions)
-
-            player_row = QtWidgets.QHBoxLayout()
-            player_row.addWidget(QtWidgets.QLabel("Media player:"))
-            self.player_picker = QtWidgets.QComboBox()
-            self.player_picker.addItems(list(self.player_by_label))
-            player_row.addWidget(self.player_picker)
-            choose_player = QtWidgets.QPushButton("Choose other...")
-            choose_player.clicked.connect(self.choose_player)
-            player_row.addWidget(choose_player)
-            player_row.addStretch()
-            main_layout.addLayout(player_row)
-
             tagging_card = self._card()
             tagging_layout = QtWidgets.QVBoxLayout(tagging_card)
             tagging_header = QtWidgets.QHBoxLayout()
@@ -236,6 +236,18 @@ def main() -> None:
             self.results_summary.setObjectName("muted")
             results_header.addWidget(self.results_summary)
             results_layout.addLayout(results_header)
+            actions = QtWidgets.QHBoxLayout()
+            for label, action in (
+                ("Shuffle", self.shuffle_results),
+                ("Clear selection", self.clear_selection),
+                ("Remove from library", self.remove_selected_from_library),
+            ):
+                button = QtWidgets.QPushButton(label)
+                button.setProperty("resultAction", True)
+                button.clicked.connect(action)
+                actions.addWidget(button)
+            actions.addStretch()
+            results_layout.addLayout(actions)
             self.results = QtWidgets.QTableWidget(0, 4)
             self.results.setHorizontalHeaderLabels(
                 ["Preview", "Video", "Tags", "Location status"]
@@ -414,6 +426,16 @@ def main() -> None:
                 }}
                 QPushButton:hover {{
                     border-color: {colors["accent"]};
+                }}
+                QFrame#sidebar QPushButton[sidebarAction="true"],
+                QFrame#sidebar QComboBox,
+                QFrame#card QPushButton[resultAction="true"] {{
+                    background: {colors["panel"]};
+                }}
+                QFrame#sidebar QPushButton[sidebarAction="true"],
+                QFrame#sidebar QComboBox {{
+                    font-size: 11pt;
+                    padding: 8px;
                 }}
                 QPushButton[navigation="true"] {{
                     background: transparent;
