@@ -39,21 +39,10 @@ jobs:
           python -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py
           bash -n install-video-tags.sh
 
-  build:
-    name: Build ${{ matrix.name }}
+  build-windows:
+    name: Build Windows x64
     needs: test
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Windows x64
-            os: windows-latest
-            artifact: Reeltag-Windows-x64
-          - name: Linux x64
-            os: ubuntu-22.04
-            artifact: Reeltag-Linux-x64
-
+    runs-on: windows-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -63,39 +52,16 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install FFmpeg on Windows
-        if: runner.os == 'Windows'
+      - name: Install FFmpeg
         shell: pwsh
-        run: |
-          choco install ffmpeg --yes --no-progress
-
-      - name: Install FFmpeg on Linux
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential zlib1g-dev libegl1 libxkbcommon-x11-0 libxcb-cursor0
-
-      - name: Build static FFmpeg on Linux
-        if: runner.os == 'Linux'
-        run: |
-          git clone --quiet --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffmpeg-source"
-          test "$(git -C "$RUNNER_TEMP/ffmpeg-source" rev-parse HEAD)" = "db69d06eeeab4f46da15030a80d539efb4503ca8"
-          cd "$RUNNER_TEMP/ffmpeg-source"
-          ./configure --disable-doc --disable-debug --disable-autodetect --enable-zlib --disable-network \
-            --disable-x86asm --disable-shared --enable-static --extra-ldflags=-static \
-            --prefix="$RUNNER_TEMP/ffmpeg-static"
-          make -j2
-          make install
-          cd "$GITHUB_WORKSPACE"
-          PATH="$RUNNER_TEMP/ffmpeg-static/bin:$PATH" python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -p test_media.py
+        run: choco install ffmpeg --yes --no-progress
 
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
 
-      - name: Build portable package on Windows
-        if: runner.os == 'Windows'
+      - name: Build portable package
         shell: pwsh
         run: |
           $ffmpeg = @(Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools') -Filter ffmpeg.exe -File -Recurse)
@@ -105,7 +71,7 @@ jobs:
           python build-portable.py --require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName
 
       - name: Sign Windows executable
-        if: runner.os == 'Windows' && github.ref_type == 'tag'
+        if: github.ref_type == 'tag'
         env:
           WINDOWS_SIGNING_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
@@ -138,30 +104,7 @@ jobs:
             Remove-Item $certificate -Force -ErrorAction SilentlyContinue
           }
 
-      - name: Build portable package on Linux
-        if: runner.os == 'Linux'
-        run: |
-          python build-portable.py --require-ffmpeg --ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static/bin"
-          for package in dist/Reeltag-Portable-Linux-*; do
-            cp "$RUNNER_TEMP/ffmpeg-source/COPYING.LGPLv2.1" "$package/FFmpeg-LICENSE.txt"
-            cp /usr/share/doc/zlib1g/copyright "$package/zlib-LICENSE.txt"
-            printf '%s\n' \
-              'FFmpeg 7.1.1 source: https://github.com/FFmpeg/FFmpeg/tree/db69d06eeeab4f46da15030a80d539efb4503ca8' \
-              'Configuration: --disable-doc --disable-debug --disable-autodetect --enable-zlib --disable-network --disable-x86asm --disable-shared --enable-static --extra-ldflags=-static' \
-              > "$package/FFmpeg-SOURCE.txt"
-          done
-
-      - name: Smoke-test portable package
-        run: python tests/smoke_portable.py dist
-
-      - name: Archive portable package on Linux
-        if: runner.os == 'Linux'
-        run: |
-          cd dist
-          tar -czf "../Reeltag-Linux-x64.tar.gz" Reeltag-Portable-Linux-*
-
-      - name: Archive portable package on Windows
-        if: runner.os == 'Windows'
+      - name: Archive portable package
         shell: pwsh
         run: |
           $package = Get-Item dist/Reeltag-Portable-Windows-* | Select-Object -First 1
@@ -170,9 +113,76 @@ jobs:
       - name: Upload USB package
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            Reeltag-Linux-x64.tar.gz
-            Reeltag-Windows-x64.zip
+          name: Reeltag-Windows-x64
+          path: Reeltag-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  build-linux:
+    name: Build Linux x64 (Fedora 45)
+    needs: test
+    runs-on: ubuntu-latest
+    container: fedora:45
+    steps:
+      - name: Install Fedora build prerequisites
+        run: |
+          dnf install --assumeyes git tar gzip gcc make pkgconf-pkg-config glibc-static \
+            zlib-ng-compat-devel zlib-ng-compat-static libxkbcommon-x11 \
+            xcb-util-cursor mesa-libEGL
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build static FFmpeg on Fedora
+        run: |
+          git clone --quiet --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffmpeg-source"
+          test "$(git -C "$RUNNER_TEMP/ffmpeg-source" rev-parse HEAD)" = "db69d06eeeab4f46da15030a80d539efb4503ca8"
+          cd "$RUNNER_TEMP/ffmpeg-source"
+          ./configure --disable-doc --disable-debug --disable-autodetect --enable-zlib --disable-network \
+            --disable-x86asm --disable-shared --enable-static --extra-libs=-lm --extra-ldflags=-static \
+            --prefix="$RUNNER_TEMP/ffmpeg-static"
+          make -j2
+          make install
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP/ffmpeg-static/bin:$PATH" python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -p test_media.py
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Build portable package on Fedora
+        run: |
+          zlib_version="$(rpm -q --qf '%{VERSION}' zlib-ng-compat-static)"
+          git clone --quiet --depth 1 --branch "$zlib_version" https://github.com/zlib-ng/zlib-ng.git "$RUNNER_TEMP/zlib-ng-source"
+          python build-portable.py --require-ffmpeg --ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static/bin"
+          for package in dist/Reeltag-Portable-Linux-*; do
+            cp "$RUNNER_TEMP/ffmpeg-source/COPYING.LGPLv2.1" "$package/FFmpeg-LICENSE.txt"
+            cp "$RUNNER_TEMP/zlib-ng-source/LICENSE.md" "$package/zlib-LICENSE.txt"
+            printf '%s\n' \
+              'FFmpeg 7.1.1 source: https://github.com/FFmpeg/FFmpeg/tree/db69d06eeeab4f46da15030a80d539efb4503ca8' \
+              'Configuration: --disable-doc --disable-debug --disable-autodetect --enable-zlib --disable-network --disable-x86asm --disable-shared --enable-static --extra-libs=-lm --extra-ldflags=-static' \
+              "zlib-ng $zlib_version source: https://github.com/zlib-ng/zlib-ng/tree/$zlib_version" \
+              > "$package/FFmpeg-SOURCE.txt"
+          done
+
+      - name: Smoke-test portable package
+        run: python tests/smoke_portable.py dist
+
+      - name: Archive portable package on Linux
+        run: |
+          cd dist
+          tar -czf "../Reeltag-Linux-x64.tar.gz" Reeltag-Portable-Linux-*
+
+      - name: Upload USB package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reeltag-Linux-x64
+          path: Reeltag-Linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 30

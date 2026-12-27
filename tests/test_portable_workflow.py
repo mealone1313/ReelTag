@@ -22,16 +22,18 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn(
             "--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow
         )
-        self.assertIn("if: runner.os == 'Linux'", workflow)
 
-    def test_build_matrix_targets_windows_and_linux_only(self) -> None:
+    def test_build_jobs_target_windows_and_fedora_linux(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow_path = project / ".github" / "workflows" / "portable-builds.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
 
-        self.assertIn("os: windows-latest", workflow)
-        self.assertIn("os: ubuntu-22.04", workflow)
-        self.assertEqual(workflow.count("            os:"), 2)
+        self.assertIn("build-windows:", workflow)
+        self.assertIn("runs-on: windows-latest", workflow)
+        self.assertIn("build-linux:", workflow)
+        self.assertIn("runs-on: ubuntu-latest\n    container: fedora:45", workflow)
+        self.assertIn("container: fedora:45", workflow)
+        self.assertNotIn("ubuntu-22.04", workflow)
         self.assertNotIn("macOS", workflow)
         self.assertNotIn("macos", workflow)
 
@@ -44,6 +46,10 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("Compress-Archive", workflow)
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
+        self.assertIn("glibc-static", workflow)
+        self.assertIn("zlib-ng-compat-static", workflow)
+        self.assertIn("--extra-libs=-lm", workflow)
+        self.assertIn('"$RUNNER_TEMP/zlib-ng-source/LICENSE.md"', workflow)
 
     def test_tagged_windows_release_is_signed_and_verified(self) -> None:
         project = Path(__file__).resolve().parents[1]
