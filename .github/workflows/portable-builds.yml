@@ -104,6 +104,9 @@ jobs:
             Remove-Item $certificate -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Smoke-test portable package
+        run: python tests/smoke_portable.py dist
+
       - name: Archive portable package
         shell: pwsh
         run: |

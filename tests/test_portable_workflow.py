@@ -23,6 +23,20 @@ class PortableWorkflowTests(unittest.TestCase):
             "--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow
         )
 
+    def test_windows_package_is_smoke_tested_before_archiving(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        windows_job = workflow.split("  build-windows:\n", 1)[1].split(
+            "  build-linux:\n", 1
+        )[0]
+
+        smoke_test = "run: python tests/smoke_portable.py dist"
+        archive = "- name: Archive portable package"
+        self.assertIn(smoke_test, windows_job)
+        self.assertLess(windows_job.index(smoke_test), windows_job.index(archive))
+
     def test_build_jobs_target_windows_and_fedora_linux(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow_path = project / ".github" / "workflows" / "portable-builds.yml"
