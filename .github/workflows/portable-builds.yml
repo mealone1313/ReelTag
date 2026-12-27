@@ -126,21 +126,20 @@ jobs:
     steps:
       - name: Install Fedora build prerequisites
         run: |
-          dnf install --assumeyes git tar gzip gcc make pkgconf-pkg-config glibc-static \
-            zlib-ng-compat-devel zlib-ng-compat-static libxkbcommon-x11 \
-            xcb-util-cursor xcb-util-wm xcb-util-keysyms mesa-libEGL \
-            openssl3-libs bzip2-libs dbus-libs fontconfig freetype
+          dnf install --assumeyes --setopt=install_weak_deps=False git tar gzip gcc make \
+            pkgconf-pkg-config glibc-static python3.13 python3.13-devel python3-pip \
+            zlib-ng-compat-devel zlib-ng-compat-static mesa-libGL libxkbcommon-x11 \
+            xcb-util-cursor xcb-util-keysyms xcb-util-wm mesa-libEGL \
+            bzip2-libs dbus-libs fontconfig freetype
 
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Verify Python SSL support
-        run: python -c "import ssl; print(ssl.OPENSSL_VERSION)"
+      - name: Set up Fedora Python
+        run: |
+          python3.13 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -c "import ssl; print(ssl.OPENSSL_VERSION)"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Build static FFmpeg on Fedora
         run: |

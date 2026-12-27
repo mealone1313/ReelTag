@@ -33,6 +33,7 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("build-linux:", workflow)
         self.assertIn("runs-on: ubuntu-latest\n    container: fedora:45", workflow)
         self.assertIn("container: fedora:45", workflow)
+        self.assertIn("python3.13 -m venv", workflow)
         self.assertNotIn("ubuntu-22.04", workflow)
         self.assertNotIn("macOS", workflow)
         self.assertNotIn("macos", workflow)
@@ -47,12 +48,22 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
         self.assertIn("glibc-static", workflow)
-        self.assertIn("openssl3-libs", workflow)
+        self.assertIn("python3.13-devel", workflow)
         self.assertIn("zlib-ng-compat-static", workflow)
+        for package in (
+            "bzip2-libs",
+            "dbus-libs",
+            "fontconfig",
+            "freetype",
+            "mesa-libGL",
+            "xcb-util-keysyms",
+            "xcb-util-wm",
+        ):
+            self.assertIn(package, workflow)
         self.assertIn("--extra-libs=-lm", workflow)
         self.assertIn('"$RUNNER_TEMP/zlib-ng-source/LICENSE.md"', workflow)
 
-    def test_fedora_python_has_openssl_compatibility_runtime(self) -> None:
+    def test_fedora_python_uses_native_python_with_ssl_support(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow = (
             project / ".github" / "workflows" / "portable-builds.yml"
@@ -60,9 +71,12 @@ class PortableWorkflowTests(unittest.TestCase):
         linux_job = workflow.split("  build-linux:\n", 1)[1]
         prerequisites = linux_job.split("      - name: Check out repository", 1)[0]
 
-        self.assertIn("openssl3-libs", prerequisites)
+        self.assertIn("python3.13", prerequisites)
+        self.assertIn("python3.13-devel", prerequisites)
+        self.assertIn("python3.13 -m venv", linux_job)
+        self.assertNotIn("uses: actions/setup-python@v5", linux_job)
         self.assertLess(
-            linux_job.index('python -c "import ssl; print(ssl.OPENSSL_VERSION)"'),
+            linux_job.index('"$RUNNER_TEMP/venv/bin/python" -c "import ssl;'),
             linux_job.index("      - name: Build static FFmpeg on Fedora"),
         )
 
