@@ -47,6 +47,7 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
         self.assertIn("glibc-static", workflow)
+        self.assertIn("openssl3-libs", workflow)
         self.assertIn("zlib-ng-compat-static", workflow)
         self.assertIn("--extra-libs=-lm", workflow)
         self.assertIn('"$RUNNER_TEMP/zlib-ng-source/LICENSE.md"', workflow)

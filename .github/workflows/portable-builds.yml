@@ -126,7 +126,7 @@ jobs:
     steps:
       - name: Install Fedora build prerequisites
         run: |
-          dnf install --assumeyes git tar gzip gcc make pkgconf-pkg-config glibc-static \
+          dnf install --assumeyes git tar gzip gcc make pkgconf-pkg-config glibc-static openssl3-libs \
             zlib-ng-compat-devel zlib-ng-compat-static libxkbcommon-x11 \
             xcb-util-cursor mesa-libEGL
 
