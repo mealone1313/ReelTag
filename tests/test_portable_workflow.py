@@ -66,6 +66,29 @@ class PortableWorkflowTests(unittest.TestCase):
             linux_job.index("      - name: Build static FFmpeg on Fedora"),
         )
 
+    def test_fedora_installs_and_checks_qt_runtime_before_packaging(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        linux_job = workflow.split("  build-linux:\n", 1)[1]
+        prerequisites = linux_job.split("      - name: Check out repository", 1)[0]
+        for package in (
+            "bzip2-libs",
+            "dbus-libs",
+            "fontconfig",
+            "freetype",
+            "xcb-util-wm",
+            "xcb-util-keysyms",
+        ):
+            self.assertIn(package, prerequisites)
+        verification = linux_job.split("      - name: Verify Fedora Qt runtime\n", 1)[
+            1
+        ].split("      - name: Build portable package on Fedora", 1)[0]
+        self.assertIn("QtWidgets.QApplication([])", verification)
+        self.assertIn('ldd "$plugin_dir/platforms/libqxcb.so"', verification)
+        self.assertIn('*"not found"*) exit 1', verification)
+
     def test_tagged_windows_release_is_signed_and_verified(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow = (

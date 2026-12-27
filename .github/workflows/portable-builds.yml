@@ -126,9 +126,10 @@ jobs:
     steps:
       - name: Install Fedora build prerequisites
         run: |
-          dnf install --assumeyes git tar gzip gcc make pkgconf-pkg-config glibc-static openssl3-libs \
+          dnf install --assumeyes git tar gzip gcc make pkgconf-pkg-config glibc-static \
             zlib-ng-compat-devel zlib-ng-compat-static libxkbcommon-x11 \
-            xcb-util-cursor mesa-libEGL openssl3-libs
+            xcb-util-cursor xcb-util-wm xcb-util-keysyms mesa-libEGL \
+            openssl3-libs bzip2-libs dbus-libs fontconfig freetype
 
       - name: Check out repository
         uses: actions/checkout@v4
@@ -158,6 +159,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
+
+      - name: Verify Fedora Qt runtime
+        run: |
+          QT_QPA_PLATFORM=offscreen python -c "from PySide6 import QtWidgets; app = QtWidgets.QApplication([])"
+          plugin_dir="$(python -c 'from PySide6.QtCore import QLibraryInfo; print(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))')"
+          dependencies="$(ldd "$plugin_dir/platforms/libqxcb.so")"
+          printf '%s\n' "$dependencies"
+          case "$dependencies" in *"not found"*) exit 1 ;; esac
 
       - name: Build portable package on Fedora
         run: |
