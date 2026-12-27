@@ -52,6 +52,20 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("--extra-libs=-lm", workflow)
         self.assertIn('"$RUNNER_TEMP/zlib-ng-source/LICENSE.md"', workflow)
 
+    def test_fedora_python_has_openssl_compatibility_runtime(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        linux_job = workflow.split("  build-linux:\n", 1)[1]
+        prerequisites = linux_job.split("      - name: Check out repository", 1)[0]
+
+        self.assertIn("openssl3-libs", prerequisites)
+        self.assertLess(
+            linux_job.index('python -c "import ssl; print(ssl.OPENSSL_VERSION)"'),
+            linux_job.index("      - name: Build static FFmpeg on Fedora"),
+        )
+
     def test_tagged_windows_release_is_signed_and_verified(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow = (
