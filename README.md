@@ -141,7 +141,9 @@ from an updated checkout to update the app and integration. The launcher opens
 that had PySide6 during installation, so the desktop environment cannot select
 a different Python or lose custom user-site packages. If the system has a
 Desktop folder, the installer also adds a clickable **ReelTag** shortcut
-there. On upgrades it removes obsolete Tkinter executables and desktop entries.
+there. The application window and shortcut use the ReelTag icon; rerun the
+installer after updating to refresh it. On upgrades it removes obsolete Tkinter
+executables and desktop entries.
 The launcher replaces
 `~/reeltag-launch.log` on each attempt, so the file contains only the latest
 startup result, and shows a desktop notification if startup fails.

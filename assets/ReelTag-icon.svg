@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="361.244mm" height="361.244mm"
+ viewBox="0 0 1024 1024"
+ xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.2" baseProfile="tiny">
+<title>reeltag application icon</title>
+<desc>Generated with Qt</desc>
+<defs>
+<linearGradient gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024" id="gradient1">
+    <stop offset="0" stop-color="#671b1c" stop-opacity="1" />
+    <stop offset="0.55" stop-color="#3b1017" stop-opacity="1" />
+    <stop offset="1" stop-color="#240d14" stop-opacity="1" />
+</linearGradient>
+<radialGradient gradientUnits="userSpaceOnUse" cx="480" cy="405" r="430" fx="480" fy="405" id="gradient2">
+    <stop offset="0" stop-color="#a14329" stop-opacity="1" />
+    <stop offset="0.02" stop-color="#a04229" stop-opacity="0.980392" />
+    <stop offset="0.04" stop-color="#a04329" stop-opacity="0.960784" />
+    <stop offset="0.06" stop-color="#a04328" stop-opacity="0.941176" />
+    <stop offset="0.08" stop-color="#a14228" stop-opacity="0.921569" />
+    <stop offset="0.1" stop-color="#a14328" stop-opacity="0.901961" />
+    <stop offset="0.12" stop-color="#a14329" stop-opacity="0.882353" />
+    <stop offset="0.14" stop-color="#a04229" stop-opacity="0.862745" />
+    <stop offset="0.16" stop-color="#a04228" stop-opacity="0.843137" />
+    <stop offset="0.18" stop-color="#a14228" stop-opacity="0.819608" />
+    <stop offset="0.2" stop-color="#a04228" stop-opacity="0.8" />
+    <stop offset="0.22" stop-color="#a04329" stop-opacity="0.780392" />
+    <stop offset="0.24" stop-color="#a04329" stop-opacity="0.760784" />
+    <stop offset="0.26" stop-color="#a14228" stop-opacity="0.741176" />
+    <stop offset="0.28" stop-color="#a14328" stop-opacity="0.721569" />
+    <stop offset="0.3" stop-color="#a14328" stop-opacity="0.701961" />
+    <stop offset="0.32" stop-color="#a14229" stop-opacity="0.682353" />
+    <stop offset="0.34" stop-color="#a14329" stop-opacity="0.658824" />
+    <stop offset="0.36" stop-color="#a14229" stop-opacity="0.639216" />
+    <stop offset="0.38" stop-color="#a04228" stop-opacity="0.619608" />
+    <stop offset="0.4" stop-color="#a04328" stop-opacity="0.6" />
+    <stop offset="0.42" stop-color="#a04128" stop-opacity="0.580392" />
+    <stop offset="0.44" stop-color="#a04229" stop-opacity="0.560784" />
+    <stop offset="0.46" stop-color="#a14329" stop-opacity="0.541176" />
+    <stop offset="0.48" stop-color="#a14328" stop-opacity="0.521569" />
+    <stop offset="0.5" stop-color="#a14228" stop-opacity="0.498039" />
+    <stop offset="0.52" stop-color="#a14328" stop-opacity="0.478431" />
+    <stop offset="0.54" stop-color="#a14127" stop-opacity="0.458824" />
+    <stop offset="0.56" stop-color="#a24229" stop-opacity="0.439216" />
+    <stop offset="0.58" stop-color="#a04329" stop-opacity="0.419608" />
+    <stop offset="0.6" stop-color="#a04128" stop-opacity="0.4" />
+    <stop offset="0.62" stop-color="#a04227" stop-opacity="0.380392" />
+    <stop offset="0.64" stop-color="#a14327" stop-opacity="0.360784" />
+    <stop offset="0.66" stop-color="#a14329" stop-opacity="0.341176" />
+    <stop offset="0.68" stop-color="#a14229" stop-opacity="0.317647" />
+    <stop offset="0.7" stop-color="#a14328" stop-opacity="0.298039" />
+    <stop offset="0.72" stop-color="#a24128" stop-opacity="0.278431" />
+    <stop offset="0.74" stop-color="#a24227" stop-opacity="0.258824" />
+    <stop offset="0.76" stop-color="#9f4326" stop-opacity="0.239216" />
+    <stop offset="0.78" stop-color="#9f4029" stop-opacity="0.219608" />
+    <stop offset="0.8" stop-color="#a04128" stop-opacity="0.2" />
+    <stop offset="0.82" stop-color="#a14327" stop-opacity="0.180392" />
+    <stop offset="0.84" stop-color="#9f4026" stop-opacity="0.156863" />
+    <stop offset="0.86" stop-color="#a04224" stop-opacity="0.137255" />
+    <stop offset="0.88" stop-color="#a24422" stop-opacity="0.117647" />
+    <stop offset="0.9" stop-color="#a33d29" stop-opacity="0.0980392" />
+    <stop offset="0.92" stop-color="#a64026" stop-opacity="0.0784314" />
+    <stop offset="0.94" stop-color="#aa4422" stop-opacity="0.0588235" />
+    <stop offset="0.96" stop-color="#99331a" stop-opacity="0.0392157" />
+    <stop offset="0.98" stop-color="#993300" stop-opacity="0.0196078" />
+    <stop offset="1" stop-color="#430f14" stop-opacity="0" />
+</radialGradient>
+<linearGradient gradientUnits="userSpaceOnUse" x1="250" y1="170" x2="730" y2="760" id="gradient3">
+    <stop offset="0" stop-color="#ffe7b0" stop-opacity="1" />
+    <stop offset="0.5" stop-color="#e6a14e" stop-opacity="1" />
+    <stop offset="1" stop-color="#bd6c30" stop-opacity="1" />
+</linearGradient>
+</defs>
+<g fill="none" stroke="black" stroke-width="1" fill-rule="evenodd" stroke-linecap="square" stroke-linejoin="bevel" >
+
+<g fill="url(#gradient1)" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<path vector-effect="none" fill-rule="evenodd" d="M28,246 C28,125.602 125.602,28 246,28 L778,28 C898.398,28 996,125.602 996,246 L996,778 C996,898.398 898.398,996 778,996 L246,996 C125.602,996 28,898.398 28,778 L28,246 Z "/>
+</g>
+
+<g fill="none" stroke="#c58548" stroke-opacity="1" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<path vector-effect="none" fill-rule="evenodd" d="M57,247 C57,142.066 142.066,57 247,57 L777,57 C881.934,57 967,142.066 967,247 L967,777 C967,881.934 881.934,967 777,967 L247,967 C142.066,967 57,881.934 57,777 L57,247 Z "/>
+</g>
+
+<g fill="none" stroke="#f5d69c" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<path vector-effect="none" fill-rule="evenodd" d="M74,249 C74,152.35 152.35,74 249,74 L775,74 C871.65,74 950,152.35 950,249 L950,775 C950,871.65 871.65,950 775,950 L249,950 C152.35,950 74,871.65 74,775 L74,249 Z "/>
+</g>
+
+<g fill="url(#gradient2)" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="480" cy="458" r="382"/>
+</g>
+
+<g fill="#1c1416" fill-opacity="1" stroke="#e39b42" stroke-opacity="1" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="512" cy="468" r="336"/>
+</g>
+
+<g fill="#1c1416" fill-opacity="1" stroke="#f8dca8" stroke-opacity="1" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="512" cy="468" r="314"/>
+</g>
+
+<g fill="url(#gradient3)" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="512" cy="468" r="280"/>
+</g>
+
+<g fill="#2b1919" fill-opacity="1" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="512" cy="291" r="88"/>
+<circle cx="689" cy="468" r="88"/>
+<circle cx="512" cy="645" r="88"/>
+<circle cx="335" cy="468" r="88"/>
+</g>
+
+<g fill="#4b2220" fill-opacity="1" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="512" cy="468" r="46"/>
+</g>
+
+<g fill="#f9dfa6" fill-opacity="1" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="512" cy="468" r="19"/>
+</g>
+
+<g fill="#26171a" fill-opacity="1" stroke="#e5a152" stroke-opacity="1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<path vector-effect="none" fill-rule="evenodd" d="M275,700 C220,748 150,787 160,837 C169,900 294,919 533,854 L518,798 C327,861 223,855 218,834 C211,809 280,772 319,751 L275,700 Z "/>
+</g>
+
+<g fill="#26171a" fill-opacity="1" stroke="#f3c987" stroke-opacity="1" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<polyline fill="none" vector-effect="none" points="264,722 273,734 " />
+<polyline fill="none" vector-effect="none" points="230,748 239,761 " />
+<polyline fill="none" vector-effect="none" points="199,776 210,787 " />
+<polyline fill="none" vector-effect="none" points="178,808 192,814 " />
+<polyline fill="none" vector-effect="none" points="179,841 193,836 " />
+<polyline fill="none" vector-effect="none" points="196,867 208,856 " />
+<polyline fill="none" vector-effect="none" points="227,882 233,868 " />
+<polyline fill="none" vector-effect="none" points="268,888 270,874 " />
+<polyline fill="none" vector-effect="none" points="312,886 311,872 " />
+<polyline fill="none" vector-effect="none" points="358,880 355,866 " />
+<polyline fill="none" vector-effect="none" points="405,869 401,855 " />
+<polyline fill="none" vector-effect="none" points="452,855 448,841 " />
+<polyline fill="none" vector-effect="none" points="497,842 493,828 " />
+</g>
+
+<g fill="#160f14" fill-opacity="1" stroke="#e8a34d" stroke-opacity="1" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="741" cy="726" r="161"/>
+</g>
+
+<g fill="#332025" fill-opacity="1" stroke="#ffdfaa" stroke-opacity="1" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="741" cy="726" r="143"/>
+</g>
+
+<g fill="#68d1bc" fill-opacity="1" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<path vector-effect="none" fill-rule="evenodd" d="M660,673 L762,673 L833,744 L752,825 L660,733 L660,673 Z "/>
+</g>
+
+<g fill="#24443e" fill-opacity="1" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<circle cx="703" cy="705" r="13"/>
+</g>
+
+<g fill="#24443e" fill-opacity="1" stroke="#24443e" stroke-opacity="1" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" transform="matrix(1,0,0,1,0,0)"
+font-family="Sans Serif" font-size="9" font-weight="400" font-style="normal"
+>
+<polyline fill="none" vector-effect="none" points="724,754 753,783 " />
+</g>
+</g>
+</svg>

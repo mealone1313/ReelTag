@@ -163,6 +163,8 @@ def main() -> int:
     ]
     if system == "windows":
         command += ["--icon", str(PROJECT_DIR / "assets" / "ReelTag.ico")]
+    elif system == "darwin":
+        command += ["--icon", str(PROJECT_DIR / "assets" / "ReelTag.icns")]
     command.append(str(PROJECT_DIR / "ReelTagQt.py"))
     subprocess.run(command, cwd=PROJECT_DIR, check=True)
 

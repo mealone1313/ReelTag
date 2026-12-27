@@ -1,4 +1,5 @@
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -78,11 +79,16 @@ class QtFrontendSmokeTests(unittest.TestCase):
             contents = desktop_file.read_text(encoding="utf-8")
             self.assertIn(f"Exec={installed_launcher}", contents)
             self.assertIn("Name=ReelTag", contents)
-            self.assertTrue(
-                (data_home / "icons/hicolor/256x256/apps/ReelTag.png").is_file()
+            installed_icon = (
+                data_home / "icons" / "hicolor" / "256x256" / "apps" / "ReelTag.png"
             )
-            self.assertFalse(old_icon.exists())
+            self.assertIn(f"Icon={installed_icon}", contents)
+            self.assertEqual(
+                installed_icon.read_bytes(),
+                (project / "assets" / "ReelTag.png").read_bytes(),
+            )
             self.assertTrue((data_home / "vlc/lua/extensions/ReelTag.lua").is_file())
+            self.assertFalse(old_icon.exists())
             self.assertFalse(old_vlc_extension.exists())
             self.assertTrue(installed_app.is_file())
             self.assertTrue(installed_core.is_file())
@@ -92,10 +98,9 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 Path(sys.executable).resolve(),
             )
             self.assertTrue(python_path.read_text(encoding="utf-8").strip())
-            self.assertTrue(
-                (
-                    Path(home) / ".local" / "opt" / "reeltag" / "assets" / "ReelTag.png"
-                ).is_file()
+            self.assertEqual(
+                (old_app_dir / "assets" / "ReelTag.png").read_bytes(),
+                (project / "assets" / "ReelTag.png").read_bytes(),
             )
             self.assertTrue(Path(home, "Desktop", "ReelTag.desktop").is_file())
             self.assertFalse((data_home / "applications/reeltag.desktop").exists())
@@ -326,5 +331,65 @@ class QtFrontendSmokeTests(unittest.TestCase):
 
         self.assertIn('PROJECT_DIR / "ReelTagQt.py"', source)
         self.assertIn('PROJECT_DIR / "assets" / "ReelTag.png"', source)
+        self.assertIn('PROJECT_DIR / "assets" / "ReelTag.ico"', source)
+        self.assertIn('PROJECT_DIR / "assets" / "ReelTag.icns"', source)
         self.assertIn("-r requirements-qt.txt", requirements)
         self.assertIn('("windows", "linux", "darwin")', source)
+
+    def test_platform_icons_match_runtime_artwork(self) -> None:
+        try:
+            from PySide6 import QtCore, QtGui
+        except ImportError as error:
+            self.skipTest(f"PySide6 unavailable: {error}")
+
+        assets = Path(__file__).resolve().parents[1] / "assets"
+        image = QtGui.QImage(str(assets / "ReelTag.png"))
+        self.assertFalse(image.isNull())
+
+        ico = (assets / "ReelTag.ico").read_bytes()
+        reserved, kind, count = struct.unpack_from("<HHH", ico)
+        self.assertEqual((reserved, kind), (0, 1))
+        sizes = set()
+        largest = None
+        for index in range(count):
+            width, height, _, _, _, _, length, offset = struct.unpack_from(
+                "<BBBBHHII", ico, 6 + index * 16
+            )
+            size = (width or 256, height or 256)
+            sizes.add(size)
+            if size == (256, 256):
+                largest = QtGui.QImage.fromData(ico[offset : offset + length])
+        self.assertTrue({(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes)
+        self.assertIsNotNone(largest)
+        self.assertFalse(largest.isNull())
+        scaled = image.scaled(
+            256,
+            256,
+            QtCore.Qt.AspectRatioMode.IgnoreAspectRatio,
+            QtCore.Qt.TransformationMode.SmoothTransformation,
+        )
+        differences = []
+        for y in range(0, 256, 4):
+            for x in range(0, 256, 4):
+                actual, expected = largest.pixelColor(x, y), scaled.pixelColor(x, y)
+                differences.extend(
+                    abs(a - b) for a, b in zip(actual.getRgb(), expected.getRgb())
+                )
+        self.assertLess(sum(differences) / len(differences), 3)
+
+        icns = (assets / "ReelTag.icns").read_bytes()
+        self.assertEqual(icns[:4], b"icns")
+        self.assertEqual(struct.unpack_from(">I", icns, 4)[0], len(icns))
+        offset = 8
+        mac_image = None
+        while offset < len(icns):
+            kind, length = struct.unpack_from(">4sI", icns, offset)
+            self.assertGreaterEqual(length, 8)
+            self.assertLessEqual(offset + length, len(icns))
+            if kind == b"ic10":
+                mac_image = QtGui.QImage.fromData(icns[offset + 8 : offset + length])
+            offset += length
+        self.assertEqual(offset, len(icns))
+        self.assertIsNotNone(mac_image)
+        self.assertFalse(mac_image.isNull())
+        self.assertEqual(mac_image, image)
