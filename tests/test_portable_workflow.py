@@ -131,6 +131,24 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn(" /fd SHA256 /td SHA256 /tr ", workflow)
         self.assertIn(" verify /pa /v ", workflow)
 
+    def test_tag_workflow_publishes_built_archives_to_github_release(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        release_job = workflow.split("  publish-release:\n", 1)[1]
+
+        self.assertIn(
+            "if: github.event_name == 'push' && github.ref_type == 'tag'", release_job
+        )
+        self.assertIn("needs: [build-windows, build-linux]", release_job)
+        self.assertIn("contents: write", release_job)
+        self.assertIn("uses: actions/download-artifact@v4", release_job)
+        self.assertIn("pattern: Reeltag-*-x64", release_job)
+        self.assertIn('gh release create "$GITHUB_REF_NAME"', release_job)
+        self.assertIn('gh release upload "$GITHUB_REF_NAME"', release_job)
+        self.assertIn("--verify-tag", release_job)
+
     @unittest.skipUnless(
         os.name == "posix" and shutil.which("bash") and shutil.which("tar"),
         "Linux archive step requires bash and tar",

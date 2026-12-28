@@ -26,6 +26,12 @@ Store the certificate only in the protected GitHub secret, never in the
 repository. The tagged build signs and verifies `Reeltag.exe` with SHA-256 and
 a DigiCert RFC 3161 timestamp before creating the release archive.
 
+After a `v*` tag passes the portable Windows and Linux jobs, the same workflow
+publishes both archives to the corresponding GitHub Release. It creates a
+release with generated notes when needed, or replaces the two assets on a
+rerun. Do not push a release tag until both signing secrets are configured and
+the full main-branch CI run is green.
+
 ## AI-assisted contributions
 
 AI tools may assist with a contribution, but the person submitting the change
