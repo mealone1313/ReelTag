@@ -1,51 +1,54 @@
-# Reeltag
+# ReelTag
 
 <p align="center">
-  <img src="assets/reeltag.png" alt="Reeltag" width="160">
+  <img src="assets/ReelTag.png" alt="ReelTag" width="160">
 </p>
 
-Reeltag is a lightweight desktop video library for organizing local media with
+ReelTag is a lightweight desktop video library for organizing local media with
 searchable tags. It keeps only video paths, content hashes, and tags in a local
 SQLite database; video files and thumbnail images are never copied into the
 library.
 
 ## Download and first run
 
-The easiest way to use Reeltag is the tested portable package from
+The easiest way to use ReelTag is the tested portable package from
 [GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
 Python, PySide6, and FFmpeg are already included.
 
 ### Linux x64
 
-1. Download
-   [`Reeltag-Linux-x64.tar.gz`](https://github.com/mealone1313/ReelTag/releases/download/v0.1.3/Reeltag-Linux-x64.tar.gz).
+1. Download the Linux x64 archive from
+   [GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
 2. Extract the archive:
 
    ```bash
-   tar -xzf Reeltag-Linux-x64.tar.gz
-   cd Reeltag-Portable-Linux-x86_64
+   tar -xzf /path/to/downloaded-linux-archive
+   cd /path/to/extracted-portable-folder
    ```
 
-3. Run `./Reeltag`.
+3. Run `./ReelTag`.
 
 The Linux package is built on Fedora 45 and is intended for Fedora 45 or newer.
-Keep the complete extracted folder together; moving only the `Reeltag`
+Keep the complete extracted folder together; moving only the `ReelTag`
 executable is not supported.
 
 ### Windows x64
 
-1. Download
-   [`Reeltag-Windows-x64.zip`](https://github.com/mealone1313/ReelTag/releases/download/v0.1.3/Reeltag-Windows-x64.zip).
+1. Download the Windows x64 archive from
+   [GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
 2. Right-click the ZIP file and choose **Extract All**.
-3. Open the extracted `Reeltag-Portable-Windows-amd64` folder and run
-   `Reeltag.exe`.
+3. Open the extracted portable folder and run `ReelTag.exe`.
 
 Keep the complete extracted folder together. Once signing credentials are
 configured, tagged releases are Authenticode-signed and timestamped.
 
-Both packages store their local library and settings in `ReeltagData/`. You do
+Both packages store their local library and settings in `ReelTagData/`. Existing
+portable libraries in `ReeltagData/` remain supported. You do
 not need to install VLC unless you want playback, playlist, or live-tagging
 integration with VLC.
+
+The published v0.1.3 artifacts retain their original legacy `Reeltag-*`
+filenames. New packages use the canonical `ReelTag-*` names.
 
 ## Highlights
 
@@ -83,12 +86,12 @@ projector-blue accents `#4EA8DE`.
 
 <p align="center">
   <img src="assets/screenshots/reeltag-library.png"
-       alt="Reeltag library in the light theme" width="900">
+       alt="ReelTag library in the light theme" width="900">
 </p>
 
 <p align="center">
   <img src="assets/screenshots/reeltag-library-dark.png"
-       alt="Reeltag library in dark mode" width="900">
+       alt="ReelTag library in dark mode" width="900">
 </p>
 
 The screenshots use generated sample filenames and tags; no personal media or
@@ -106,7 +109,7 @@ on unavailable tools are disabled or reported by the app.
 
 ## PySide6 frontend
 
-Reeltag runs from a source checkout; installing the application with `pip
+ReelTag runs from a source checkout; installing the application with `pip
 install .` is not supported. Install its PySide6 dependency and run it with:
 
 ```bash
@@ -131,13 +134,13 @@ The installer requires PySide6 and checks for FFmpeg. It can install missing
 FFmpeg packages with `apt`, `dnf`, `zypper`, or `pacman` after confirmation. If
 VLC is available, the installer also installs the live-tagging extension.
 
-Reeltag is installed in `~/.local/opt/reeltag` with one desktop entry in the
+ReelTag is installed in `~/.local/opt/reeltag` with one desktop entry in the
 user applications menu. Restart VLC after installation. Run the installer again
 from an updated checkout to update the app and integration. The launcher opens
 `ReelTagQt.py` and remembers the exact Python interpreter and import path
 that had PySide6 during installation, so the desktop environment cannot select
 a different Python or lose custom user-site packages. If the system has a
-Desktop folder, the installer also adds a clickable **Reeltag** shortcut
+Desktop folder, the installer also adds a clickable **ReelTag** shortcut
 there. On upgrades it removes obsolete Tkinter executables and desktop entries.
 The launcher replaces
 `~/reeltag-launch.log` on each attempt, so the file contains only the latest
@@ -153,12 +156,12 @@ python -m pip install -r requirements-build.txt
 python build-portable.py --require-ffmpeg --ffmpeg-dir "path/to/portable-ffmpeg"
 ```
 
-The official CI matrix produces `Reeltag.exe` for Windows x64 and `Reeltag` for
+The official CI matrix produces `ReelTag.exe` for Windows x64 and `ReelTag` for
 Linux x64. The build script also supports macOS locally and creates a
-`Reeltag.app`, but macOS is not currently published as a release artifact.
+`ReelTag.app`, but macOS is not currently published as a release artifact.
 Keep the complete generated folder from `dist/` together on the USB drive,
-including `tools/`, `_internal/`, `ReeltagData/`, and
-`VLC-extension/reeltag.lua`.
+including `tools/`, `_internal/`, `ReelTagData/`, and
+`VLC-extension/ReelTag.lua`.
 
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
 `ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. Linux
@@ -176,9 +179,10 @@ built in a Fedora 45 container and targets Fedora 45 or newer. The Linux
 artifact includes the FFmpeg and zlib licenses and FFmpeg source and
 configuration details.
 
-Portable apps store their library in `ReeltagData/`. They can rebase saved USB
+Portable apps store their library in `ReelTagData/`. They can rebase saved USB
 paths after a drive-letter or volume-name change by matching content hashes.
-External videos still require relinking when their host path changes.
+Legacy `ReeltagData/` libraries remain readable. External videos still require
+relinking when their host path changes.
 
 ## Library workflow
 
@@ -203,17 +207,17 @@ found. A moved file with no saved hash cannot be matched automatically.
 
 ## VLC live tagging
 
-Keep Reeltag open while VLC is playing a local video:
+Keep ReelTag open while VLC is playing a local video:
 
 - Native/RPM VLC: restart VLC, then open **Tools → Plugins and extensions →
-  Extensions → Reeltag**.
+  Extensions → ReelTag**.
 - VLC Flatpak: the installer places the extension in the Flatpak data
   directory. The Flatpak must have network permission for the local bridge.
 
 **Save tags** replaces the current video's tags, while an empty value removes
 all tags. Use **Reload tags** to discard unsaved edits and load the latest saved
 tags. To update the extension, rerun the installer and restart both VLC and
-Reeltag.
+ReelTag.
 
 For **Add to playlist**, VLC or VLC (Flatpak) must already expose an accessible
 running playlist. If no running playlist is available, use **Play all** first.
@@ -230,7 +234,7 @@ The normal Linux database is stored at:
 set. Windows, macOS, and portable builds use their platform-specific app-data
 directories.
 
-The database stores paths, SHA-256 hashes, and tags. Reeltag does not copy media
+The database stores paths, SHA-256 hashes, and tags. ReelTag does not copy media
 contents or persist thumbnails. External players and operating systems may
 maintain their own caches.
 
@@ -239,7 +243,7 @@ maintain their own caches.
 - `ReelTagQt.py` — PySide6 desktop frontend
 - `reeltag_core.py` — database, search, relinking, media, and player integration
 - `ReelTag.py` — compatibility launcher for existing scripts
-- `launch-reeltag-qt.sh` — Linux Qt launcher with error notification/logging
+- `launch-reeltag.sh` — Linux Qt launcher with error notification/logging
 - `requirements-qt.txt` — Qt frontend dependency
 - `assets/` — source and platform-specific application icons
 - `integrations/vlc/` — VLC live-tagging extension

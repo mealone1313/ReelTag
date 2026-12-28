@@ -59,8 +59,8 @@ class PortableWorkflowTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("Compress-Archive", workflow)
-        self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
-        self.assertIn("Reeltag-Windows-x64.zip", workflow)
+        self.assertIn("ReelTag-Linux-x64.tar.gz", workflow)
+        self.assertIn("ReelTag-Windows-x64.zip", workflow)
         self.assertIn("glibc-static", workflow)
         self.assertIn("python3.13-devel", workflow)
         self.assertIn("zlib-ng-compat-static", workflow)
@@ -116,7 +116,6 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("QtWidgets.QApplication([])", verification)
         self.assertIn('ldd "$plugin_dir/platforms/libqxcb.so"', verification)
         self.assertIn('*"not found"*) exit 1', verification)
-
     def test_tagged_windows_release_is_signed_and_verified(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow = (
@@ -144,7 +143,7 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [build-windows, build-linux]", release_job)
         self.assertIn("contents: write", release_job)
         self.assertIn("uses: actions/download-artifact@v4", release_job)
-        self.assertIn("pattern: Reeltag-*-x64", release_job)
+        self.assertIn("pattern: ReelTag-*-x64", release_job)
         self.assertIn('gh release create "$GITHUB_REF_NAME"', release_job)
         self.assertIn('gh release upload "$GITHUB_REF_NAME"', release_job)
         self.assertIn("--verify-tag", release_job)
@@ -163,7 +162,7 @@ class PortableWorkflowTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            package = root / "dist" / "Reeltag-Portable-Linux-x86_64"
+            package = root / "dist" / "ReelTag-Portable-Linux-x86_64"
             (package / "_internal").mkdir(parents=True)
             (package / "_internal" / "library.so").write_text("library")
             (package / ".hidden").write_text("hidden")
@@ -174,7 +173,7 @@ class PortableWorkflowTests(unittest.TestCase):
                 check=True,
             )
 
-            with tarfile.open(root / "Reeltag-Linux-x64.tar.gz") as archive:
+            with tarfile.open(root / "ReelTag-Linux-x64.tar.gz") as archive:
                 self.assertIn(
                     f"{package.name}/_internal/library.so", archive.getnames()
                 )

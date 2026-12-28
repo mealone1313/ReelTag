@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared backend for the Qt Reeltag application."""
+"""Shared backend for the Qt ReelTag application."""
 
 import base64
 import hashlib
@@ -41,7 +41,9 @@ def portable_directory() -> Path | None:
 
     executable_directory = application_directory()
     for directory in (executable_directory, *executable_directory.parents):
-        if (directory / ".reeltag-portable").is_file():
+        if (directory / ".ReelTag-portable").is_file() or (
+            directory / ".reeltag-portable"
+        ).is_file():
             return directory
     return None
 
@@ -49,19 +51,26 @@ def portable_directory() -> Path | None:
 PORTABLE_DIR = portable_directory()
 
 
+def prefer_data_directory(current: Path, legacy: Path) -> Path:
+    if legacy.exists() and not current.exists():
+        return legacy
+    return current
+
+
 def default_data_directory() -> Path:
     configured = os.environ.get("REELTAG_DATA_DIR")
     if configured:
         return Path(configured).expanduser()
     if PORTABLE_DIR is not None:
-        return PORTABLE_DIR / "ReeltagData"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Reeltag"
-    if os.name == "nt":
-        return (
-            Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-            / "Reeltag"
+        return prefer_data_directory(
+            PORTABLE_DIR / "ReelTagData", PORTABLE_DIR / "ReeltagData"
         )
+    if sys.platform == "darwin":
+        root = Path.home() / "Library" / "Application Support"
+        return prefer_data_directory(root / "ReelTag", root / "Reeltag")
+    if os.name == "nt":
+        root = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+        return prefer_data_directory(root / "ReelTag", root / "Reeltag")
     return (
         Path(
             os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
@@ -1205,8 +1214,8 @@ def append_paths_to_vlc_mpris_playlist(
         import dbus
     except ImportError as error:
         raise RuntimeError(
-            "VLC is running without Reeltag playlist control. Install the "
-            "python3-dbus package or start playback from Reeltag first."
+            "VLC is running without ReelTag playlist control. Install the "
+            "python3-dbus package or start playback from ReelTag first."
         ) from error
 
     try:
@@ -1268,7 +1277,7 @@ def append_paths_to_vlc_mpris_playlist(
             f"Could not add videos to the running VLC playlist: {last_error}"
         ) from last_error
     raise ConnectionError(
-        "No accessible running VLC playlist. Start playback from Reeltag first; "
+        "No accessible running VLC playlist. Start playback from ReelTag first; "
         "Add results will then append without opening another instance."
     )
 

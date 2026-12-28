@@ -1,4 +1,4 @@
-# Contributing to Reeltag
+# Contributing to ReelTag
 
 ## Before submitting a change
 
@@ -23,7 +23,7 @@ Tagged Windows builds require two repository Actions secrets:
 - `WINDOWS_SIGNING_PASSWORD`: the certificate password.
 
 Store the certificate only in the protected GitHub secret, never in the
-repository. The tagged build signs and verifies `Reeltag.exe` with SHA-256 and
+repository. The tagged build signs and verifies `ReelTag.exe` with SHA-256 and
 a DigiCert RFC 3161 timestamp before creating the release archive.
 
 After a `v*` tag passes the portable Windows and Linux jobs, the same workflow

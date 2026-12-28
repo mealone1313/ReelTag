@@ -129,7 +129,7 @@ class LiveTagBridgeTests(unittest.TestCase):
                 ) as server,
             ):
                 extension = (
-                    source_dir.parent / "integrations" / "vlc" / "ReelTags_vlc.lua"
+                    source_dir.parent / "integrations" / "vlc" / "ReelTag_vlc.lua"
                 ).read_text()
                 bridge_marker = "request_service(\n        47653,"
                 self.assertIn(bridge_marker, extension)
@@ -190,7 +190,7 @@ class LiveTagBridgeTests(unittest.TestCase):
                     Path(__file__).resolve().parent.parent
                     / "integrations"
                     / "vlc"
-                    / "ReelTags_vlc.lua"
+                    / "ReelTag_vlc.lua"
                 ),
             ],
             cwd=Path(__file__).resolve().parent.parent,

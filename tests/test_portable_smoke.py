@@ -12,10 +12,10 @@ class PortableSmokeTests(unittest.TestCase):
     def create_package(self, root: Path) -> Path:
         suffix = ".exe" if os.name == "nt" else ""
         for name in (
-            f"Reeltag{suffix}",
-            ".reeltag-portable",
-            "VLC-extension/reeltag.lua",
-            "_internal/assets/reeltag.png",
+            f"ReelTag{suffix}",
+            ".ReelTag-portable",
+            "VLC-extension/ReelTag.lua",
+            "_internal/assets/ReelTag.png",
             f"tools/ffmpeg{suffix}",
             f"tools/ffprobe{suffix}",
         ):
@@ -54,7 +54,7 @@ class PortableSmokeTests(unittest.TestCase):
             def start(*args, **kwargs):
                 database = (
                     Path(kwargs["env"]["REELTAG_PORTABLE_ROOT"])
-                    / "ReeltagData"
+                    / "ReelTagData"
                     / ".video-tags.sqlite3"
                 )
                 database.parent.mkdir(parents=True)
@@ -81,11 +81,11 @@ class PortableSmokeTests(unittest.TestCase):
     def test_runs_a_portable_process_with_isolated_data(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package = self.create_package(Path(directory))
-            executable = package / "Reeltag"
+            executable = package / "ReelTag"
             executable.write_text(
                 f"#!{sys.executable}\n"
                 "import os, pathlib, time\n"
-                "data = pathlib.Path(os.environ['REELTAG_PORTABLE_ROOT']) / 'ReeltagData'\n"
+                "data = pathlib.Path(os.environ['REELTAG_PORTABLE_ROOT']) / 'ReelTagData'\n"
                 "data.mkdir()\n"
                 "(data / '.video-tags.sqlite3').touch()\n"
                 "time.sleep(30)\n",
@@ -97,4 +97,4 @@ class PortableSmokeTests(unittest.TestCase):
                 tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 tool.chmod(0o755)
             smoke_portable.smoke_test(package)
-            self.assertFalse((package / "ReeltagData").exists())
+            self.assertFalse((package / "ReelTagData").exists())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compatibility entry point for the Qt-only Reeltag application."""
+"""Compatibility entry point for the Qt-only ReelTag application."""
 
 from reeltag_core import *  # noqa: F403
 

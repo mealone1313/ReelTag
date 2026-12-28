@@ -19,14 +19,15 @@ qt_python=""
 
 install_vlc_extension() {
   local extension_dir="$1"
-  local extension_source="$source_dir/integrations/vlc/ReelTags_vlc.lua"
+  local extension_source="$source_dir/integrations/vlc/ReelTag_vlc.lua"
   if [[ ! -f "$extension_source" ]]; then
     printf 'Missing VLC extension: %s\n' "$extension_source" >&2
     exit 1
   fi
   mkdir -p "$extension_dir"
-  install -m 644 "$extension_source" "$extension_dir/reeltag.lua"
-  rm -f "$extension_dir/reelag.lua" "$extension_dir/video_tags.lua"
+  install -m 644 "$extension_source" "$extension_dir/ReelTag.lua"
+  rm -f "$extension_dir/reeltag.lua" "$extension_dir/reelag.lua" \
+    "$extension_dir/video_tags.lua"
 }
 
 show_missing_dependency_help() {
@@ -83,7 +84,7 @@ if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; 
 fi
 if (( missing_qt )); then
   printf '%s\n' \
-    "PySide6 is required for Reeltag." \
+    "PySide6 is required for ReelTag." \
     "Install it with: python3 -m pip install -r requirements-qt.txt"
   exit 1
 fi
@@ -155,8 +156,8 @@ if [[ ! -f "$qt_app_source" ]]; then
 fi
 install -m 644 "$core_source" "$app_dir/reeltag_core.py"
 install -m 755 "$qt_app_source" "$app_dir/ReelTagQt.py"
-install -m 755 "$source_dir/launch-reeltag-qt.sh" \
-  "$app_dir/launch-reeltag-qt.sh"
+install -m 755 "$source_dir/launch-reeltag.sh" "$app_dir/launch-reeltag.sh"
+rm -f "$app_dir/launch-reeltag-qt.sh"
 printf '%s\n' "$qt_python" >"$app_dir/python-executable"
 chmod 600 "$app_dir/python-executable"
 python3 -c \
@@ -164,8 +165,10 @@ python3 -c \
   >"$app_dir/python-path"
 chmod 600 "$app_dir/python-path"
 rm -f "$app_dir/reeltag.py"
-install -m 644 "$source_dir/assets/reeltag.png" "$app_dir/assets/reeltag.png"
-install -m 644 "$source_dir/assets/reeltag.png" "$icon_dir/reeltag.png"
+install -m 644 "$source_dir/assets/ReelTag.png" "$app_dir/assets/ReelTag.png"
+install -m 644 "$source_dir/assets/ReelTag.png" "$icon_dir/ReelTag.png"
+rm -f "$icon_dir/reeltag.png"
+rm -f "$app_dir/assets/reeltag.png"
 
 extension_dir="$data_dir/vlc/lua/extensions"
 if command -v vlc >/dev/null 2>&1 || [[ -d "$extension_dir" ]]; then
@@ -183,37 +186,37 @@ if [[ -d "$extension_dir" ]] ||
 fi
 
 rm -f "$desktop_dir/reeltag.desktop" "$desktop_dir/reeltag-qt.desktop"
-cat >"$desktop_dir/reeltag.desktop" <<EOF
+cat >"$desktop_dir/ReelTag.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Reeltag
+Name=ReelTag
 Comment=Organize local videos with searchable tags
-TryExec=$app_dir/launch-reeltag-qt.sh
-Exec=$app_dir/launch-reeltag-qt.sh
+TryExec=$app_dir/launch-reeltag.sh
+Exec=$app_dir/launch-reeltag.sh
 Path=$app_dir
-Icon=$icon_dir/reeltag.png
+Icon=$icon_dir/ReelTag.png
 Terminal=false
 Categories=AudioVideo;Video;
 SingleMainWindow=true
 StartupNotify=true
-StartupWMClass=Reeltag
+StartupWMClass=ReelTag
 EOF
-chmod 644 "$desktop_dir/reeltag.desktop"
+chmod 644 "$desktop_dir/ReelTag.desktop"
 rm -f "$desktop_shortcut_dir/Reeltag.desktop" \
   "$desktop_shortcut_dir/Reeltag Qt.desktop"
 if [[ -d "$desktop_shortcut_dir" ]]; then
-  install -m 755 "$desktop_dir/reeltag.desktop" \
-    "$desktop_shortcut_dir/Reeltag.desktop"
+  install -m 755 "$desktop_dir/ReelTag.desktop" \
+    "$desktop_shortcut_dir/ReelTag.desktop"
   if command -v gio >/dev/null 2>&1; then
-    gio set "$desktop_shortcut_dir/Reeltag.desktop" \
+    gio set "$desktop_shortcut_dir/ReelTag.desktop" \
       metadata::trusted true >/dev/null 2>&1 || true
   fi
 fi
 rm -f "$desktop_dir/reelag.desktop" "$desktop_dir/video-tags.desktop"
 
-printf 'Installed. Search for "Reeltag" in your applications menu.\n'
-if [[ -f "$desktop_shortcut_dir/Reeltag.desktop" ]]; then
-  printf '%s\n' 'Installed the "Reeltag" icon on the Desktop.'
+printf 'Installed. Search for "ReelTag" in your applications menu.\n'
+if [[ -f "$desktop_shortcut_dir/ReelTag.desktop" ]]; then
+  printf '%s\n' 'Installed the "ReelTag" icon on the Desktop.'
 fi
 if ! command -v ffmpeg >/dev/null 2>&1; then
   printf '%s\n' \
@@ -223,12 +226,12 @@ fi
 if (( native_vlc_extension_installed )); then
   printf '%s\n' \
     'Installed the VLC extension for native VLC (including RPM packages). Restart VLC, then open Tools > Plugins and extensions > Extensions.' \
-    'Keep Reeltag open while tagging; VLC sends tags over the local Reeltag bridge.'
+    'Keep ReelTag open while tagging; VLC sends tags over the local ReelTag bridge.'
 fi
 if (( flatpak_vlc_extension_installed )); then
   printf '%s\n' \
     'Installed the VLC extension for VLC Flatpak. Restart VLC, then open Tools > Plugins and extensions > Extensions.' \
-    'Keep Reeltag open while tagging; VLC Flatpak needs network access to reach the local Reeltag bridge.'
+    'Keep ReelTag open while tagging; VLC Flatpak needs network access to reach the local ReelTag bridge.'
 fi
 if (( !native_vlc_extension_installed && !flatpak_vlc_extension_installed )); then
   printf '%s\n' \
