@@ -132,7 +132,7 @@ jobs:
           dnf install --assumeyes --setopt=install_weak_deps=False git tar gzip gcc make \
             pkgconf-pkg-config glibc-static python3.13 python3.13-devel python3-pip \
             zlib-ng-compat-devel zlib-ng-compat-static mesa-libGL libxkbcommon-x11 \
-            xcb-util-cursor xcb-util-keysyms xcb-util-wm mesa-libEGL \
+            xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm mesa-libEGL \
             bzip2-libs dbus-libs fontconfig freetype
 
       - name: Check out repository
