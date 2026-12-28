@@ -22,16 +22,33 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn(
             "--require-ffmpeg --ffmpeg-dir $ffmpeg[0].DirectoryName", workflow
         )
-        self.assertIn("if: runner.os == 'Linux'", workflow)
 
-    def test_build_matrix_targets_windows_and_linux_only(self) -> None:
+    def test_windows_package_is_smoke_tested_before_archiving(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        windows_job = workflow.split("  build-windows:\n", 1)[1].split(
+            "  build-linux:\n", 1
+        )[0]
+
+        smoke_test = "run: python tests/smoke_portable.py dist"
+        archive = "- name: Archive portable package"
+        self.assertIn(smoke_test, windows_job)
+        self.assertLess(windows_job.index(smoke_test), windows_job.index(archive))
+
+    def test_build_jobs_target_windows_and_fedora_linux(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow_path = project / ".github" / "workflows" / "portable-builds.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
 
-        self.assertIn("os: windows-latest", workflow)
-        self.assertIn("os: ubuntu-22.04", workflow)
-        self.assertEqual(workflow.count("            os:"), 2)
+        self.assertIn("build-windows:", workflow)
+        self.assertIn("runs-on: windows-latest", workflow)
+        self.assertIn("build-linux:", workflow)
+        self.assertIn("runs-on: ubuntu-latest\n    container: fedora:45", workflow)
+        self.assertIn("container: fedora:45", workflow)
+        self.assertIn("python3.13 -m venv", workflow)
+        self.assertNotIn("ubuntu-22.04", workflow)
         self.assertNotIn("macOS", workflow)
         self.assertNotIn("macos", workflow)
 
@@ -44,6 +61,61 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("Compress-Archive", workflow)
         self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
         self.assertIn("Reeltag-Windows-x64.zip", workflow)
+        self.assertIn("glibc-static", workflow)
+        self.assertIn("python3.13-devel", workflow)
+        self.assertIn("zlib-ng-compat-static", workflow)
+        for package in (
+            "bzip2-libs",
+            "dbus-libs",
+            "fontconfig",
+            "freetype",
+            "mesa-libGL",
+            "xcb-util-keysyms",
+            "xcb-util-wm",
+        ):
+            self.assertIn(package, workflow)
+        self.assertIn("--extra-libs=-lm", workflow)
+        self.assertIn('"$RUNNER_TEMP/zlib-ng-source/LICENSE.md"', workflow)
+
+    def test_fedora_python_uses_native_python_with_ssl_support(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        linux_job = workflow.split("  build-linux:\n", 1)[1]
+        prerequisites = linux_job.split("      - name: Check out repository", 1)[0]
+
+        self.assertIn("python3.13", prerequisites)
+        self.assertIn("python3.13-devel", prerequisites)
+        self.assertIn("python3.13 -m venv", linux_job)
+        self.assertNotIn("uses: actions/setup-python@v5", linux_job)
+        self.assertLess(
+            linux_job.index('"$RUNNER_TEMP/venv/bin/python" -c "import ssl;'),
+            linux_job.index("      - name: Build static FFmpeg on Fedora"),
+        )
+
+    def test_fedora_installs_and_checks_qt_runtime_before_packaging(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        linux_job = workflow.split("  build-linux:\n", 1)[1]
+        prerequisites = linux_job.split("      - name: Check out repository", 1)[0]
+        for package in (
+            "bzip2-libs",
+            "dbus-libs",
+            "fontconfig",
+            "freetype",
+            "xcb-util-wm",
+            "xcb-util-keysyms",
+        ):
+            self.assertIn(package, prerequisites)
+        verification = linux_job.split("      - name: Verify Fedora Qt runtime\n", 1)[
+            1
+        ].split("      - name: Build portable package on Fedora", 1)[0]
+        self.assertIn("QtWidgets.QApplication([])", verification)
+        self.assertIn('ldd "$plugin_dir/platforms/libqxcb.so"', verification)
+        self.assertIn('*"not found"*) exit 1', verification)
 
     def test_tagged_windows_release_is_signed_and_verified(self) -> None:
         project = Path(__file__).resolve().parents[1]

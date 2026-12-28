@@ -28,8 +28,8 @@ Python, PySide6, and FFmpeg are already included.
 
 3. Run `./Reeltag`.
 
-The Linux package is built on Ubuntu 22.04 and is intended for Ubuntu 22.04 or
-newer. Keep the complete extracted folder together; moving only the `Reeltag`
+The Linux package is built on Fedora 45 and is intended for Fedora 45 or newer.
+Keep the complete extracted folder together; moving only the `Reeltag`
 executable is not supported.
 
 ### Windows x64
@@ -170,8 +170,8 @@ VLC is installed separately. Download tested archives from
 Tagged Linux and Windows artifacts
 are also produced by `.github/workflows/portable-builds.yml`. CI builds and
 smoke-tests the Linux and Windows packages on their target platforms. The Linux
-package is built on Ubuntu 22.04 so it can run on Ubuntu 22.04 and newer. The Linux
-artifact includes the FFmpeg and zlib licenses and FFmpeg source and
+package is built in a Fedora 45 container and targets Fedora 45 or newer. The
+Linux artifact includes the FFmpeg and zlib licenses and FFmpeg source and
 configuration details.
 
 Portable apps store their library in `ReeltagData/`. They can rebase saved USB
