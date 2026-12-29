@@ -50,21 +50,30 @@ def portable_directory() -> Path | None:
 
 PORTABLE_DIR = portable_directory()
 
+VIDEO_TAGS_DATABASE_FILE = ".video-tags.sqlite3"
+DATA_DIRECTORY_METADATA_NAMES = {".ds_store", "desktop.ini", "thumbs.db"}
+
+
+def _data_directory_priority(path: Path) -> int:
+    try:
+        if not path.is_dir():
+            return 0
+        priority = 1
+        for entry in path.iterdir():
+            lowered_name = entry.name.casefold()
+            if lowered_name in DATA_DIRECTORY_METADATA_NAMES or lowered_name.startswith(
+                "._"
+            ):
+                continue
+            return 2
+    except OSError:
+        return 0
+    return priority
+
 
 def prefer_data_directory(current: Path, legacy: Path) -> Path:
-    if legacy.exists():
-        if current.exists():
-            try:
-                if current.samefile(legacy):
-                    return current
-            except OSError:
-                pass
-            if current.is_dir() and any(current.iterdir()):
-                return current
-        if legacy.is_dir() and any(legacy.iterdir()):
-            return legacy
-        if not current.exists():
-            return legacy
+    if _data_directory_priority(legacy) > _data_directory_priority(current):
+        return legacy
     return current
 
 
@@ -92,7 +101,7 @@ def default_data_directory() -> Path:
 
 DATA_DIR = default_data_directory()
 DB_DIR = DATA_DIR
-DB_PATH = DB_DIR / ".video-tags.sqlite3"
+DB_PATH = DB_DIR / VIDEO_TAGS_DATABASE_FILE
 THEME_PREFERENCES_FILE = ".reeltag-theme.json"
 TAG_BRIDGE_HOST = "127.0.0.1"
 TAG_BRIDGE_PORT = 47653
