@@ -237,8 +237,9 @@ def main() -> int:
                 "The on-USB library database is stored in ReelTagData.",
                 ffmpeg_instruction,
                 "",
-                "To use live tagging, copy VLC-extension/ReelTag.lua into VLC's Lua "
-                "extensions directory on this computer.",
+                "To use live tagging, remove any old reeltag.lua from VLC's Lua "
+                "extensions directory on this computer, then copy "
+                "VLC-extension/ReelTag.lua there.",
                 "Build a separate package on the other operating system; this package "
                 "is native to the operating system on which it was built.",
             )

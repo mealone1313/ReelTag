@@ -1047,7 +1047,7 @@ def main() -> None:
     ReelTag.initialize_database(ReelTag.DB_PATH)
     ReelTag.rebase_portable_library(ReelTag.DB_PATH)
     application = QtWidgets.QApplication([])
-    application.setDesktopFileName("ReelTag")
+    application.setDesktopFileName("reeltag")
     icon_path = Path(__file__).resolve().parent / "assets" / "ReelTag.png"
     if icon_path.is_file():
         application.setWindowIcon(QtGui.QIcon(str(icon_path)))

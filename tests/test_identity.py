@@ -64,11 +64,18 @@ class RegisterVideoTests(unittest.TestCase):
                     ReelTag.default_data_directory(), portable_root / "ReelTagData"
                 )
                 legacy.mkdir()
-                self.assertEqual(ReelTag.default_data_directory(), legacy)
-                (portable_root / "ReelTagData").mkdir()
-                self.assertEqual(
-                    ReelTag.default_data_directory(), portable_root / "ReelTagData"
-                )
+                self.assertTrue(ReelTag.default_data_directory().samefile(legacy))
+                (legacy / ".video-tags.sqlite3").touch()
+                current = portable_root / "ReelTagData"
+                if not current.exists():
+                    current.mkdir()
+                selected = ReelTag.default_data_directory()
+                if current.samefile(legacy):
+                    self.assertTrue(selected.samefile(legacy))
+                else:
+                    self.assertEqual(selected, legacy)
+                (current / "current-preferences.json").touch()
+                self.assertEqual(ReelTag.default_data_directory(), current)
 
     def test_portable_marker_accepts_legacy_filename(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

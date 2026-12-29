@@ -28,3 +28,9 @@ All notable changes to this project are documented here, following
 
 ### Removed
 - Incomplete Python package metadata that installed only the backend.
+
+### Fixed
+- Preserve populated legacy portable data when a new package contains an empty
+  canonical data directory, retain the existing desktop-file ID across
+  upgrades, and avoid duplicate renamed VLC extensions.
+- Target tagged GitHub Release commands explicitly at the source repository.

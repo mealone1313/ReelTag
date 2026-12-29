@@ -64,7 +64,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            desktop_file = data_home / "applications" / "ReelTag.desktop"
+            desktop_file = data_home / "applications" / "reeltag.desktop"
             installed_app = Path(home) / ".local" / "opt" / "reeltag" / "ReelTagQt.py"
             installed_core = (
                 Path(home) / ".local" / "opt" / "reeltag" / "reeltag_core.py"
@@ -103,7 +103,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 (project / "assets" / "ReelTag.png").read_bytes(),
             )
             self.assertTrue(Path(home, "Desktop", "ReelTag.desktop").is_file())
-            self.assertFalse((data_home / "applications/reeltag.desktop").exists())
+            self.assertFalse((data_home / "applications" / "ReelTag.desktop").exists())
             self.assertFalse(
                 (data_home / "applications" / "reeltag-qt.desktop").exists()
             )
@@ -333,8 +333,12 @@ class QtFrontendSmokeTests(unittest.TestCase):
         self.assertIn('PROJECT_DIR / "assets" / "ReelTag.png"', source)
         self.assertIn('PROJECT_DIR / "assets" / "ReelTag.ico"', source)
         self.assertIn('PROJECT_DIR / "assets" / "ReelTag.icns"', source)
+        self.assertIn("remove any old reeltag.lua", source)
         self.assertIn("-r requirements-qt.txt", requirements)
         self.assertIn('("windows", "linux", "darwin")', source)
+
+        qt_source = (project / "ReelTagQt.py").read_text(encoding="utf-8")
+        self.assertIn('setDesktopFileName("reeltag")', qt_source)
 
     def test_platform_icons_match_runtime_artwork(self) -> None:
         try:

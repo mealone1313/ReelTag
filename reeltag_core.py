@@ -52,8 +52,19 @@ PORTABLE_DIR = portable_directory()
 
 
 def prefer_data_directory(current: Path, legacy: Path) -> Path:
-    if legacy.exists() and not current.exists():
-        return legacy
+    if legacy.exists():
+        if current.exists():
+            try:
+                if current.samefile(legacy):
+                    return current
+            except OSError:
+                pass
+            if current.is_dir() and any(current.iterdir()):
+                return current
+        if legacy.is_dir() and any(legacy.iterdir()):
+            return legacy
+        if not current.exists():
+            return legacy
     return current
 
 

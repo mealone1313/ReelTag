@@ -185,8 +185,8 @@ if [[ -d "$extension_dir" ]] ||
   flatpak_vlc_extension_installed=1
 fi
 
-rm -f "$desktop_dir/reeltag.desktop" "$desktop_dir/reeltag-qt.desktop"
-cat >"$desktop_dir/ReelTag.desktop" <<EOF
+rm -f "$desktop_dir/ReelTag.desktop" "$desktop_dir/reeltag-qt.desktop"
+cat >"$desktop_dir/reeltag.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=ReelTag
@@ -201,11 +201,11 @@ SingleMainWindow=true
 StartupNotify=true
 StartupWMClass=ReelTag
 EOF
-chmod 644 "$desktop_dir/ReelTag.desktop"
+chmod 644 "$desktop_dir/reeltag.desktop"
 rm -f "$desktop_shortcut_dir/Reeltag.desktop" \
   "$desktop_shortcut_dir/Reeltag Qt.desktop"
 if [[ -d "$desktop_shortcut_dir" ]]; then
-  install -m 755 "$desktop_dir/ReelTag.desktop" \
+  install -m 755 "$desktop_dir/reeltag.desktop" \
     "$desktop_shortcut_dir/ReelTag.desktop"
   if command -v gio >/dev/null 2>&1; then
     gio set "$desktop_shortcut_dir/ReelTag.desktop" \

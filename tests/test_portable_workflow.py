@@ -153,6 +153,7 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("uses: actions/download-artifact@v4", publish_workflow)
         self.assertIn("pattern: ReelTag-*-x64", publish_workflow)
         self.assertIn("run-id: ${{ github.event.workflow_run.id }}", publish_workflow)
+        self.assertIn("GH_REPO: ${{ github.repository }}", publish_workflow)
         self.assertIn('gh release create "$TAG_NAME"', publish_workflow)
         self.assertIn('gh release upload "$TAG_NAME"', publish_workflow)
         self.assertIn("--verify-tag", publish_workflow)
