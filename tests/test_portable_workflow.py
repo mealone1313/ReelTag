@@ -133,21 +133,30 @@ class PortableWorkflowTests(unittest.TestCase):
 
     def test_tag_workflow_publishes_built_archives_to_github_release(self) -> None:
         project = Path(__file__).resolve().parents[1]
-        workflow = (
+        build_workflow = (
             project / ".github" / "workflows" / "portable-builds.yml"
         ).read_text(encoding="utf-8")
-        release_job = workflow.split("  publish-release:\n", 1)[1]
+        publish_workflow = (
+            project / ".github" / "workflows" / "publish-release.yml"
+        ).read_text(encoding="utf-8")
 
+        self.assertIn('workflows: ["Build portable apps"]', publish_workflow)
         self.assertIn(
-            "if: github.event_name == 'push' && github.ref_type == 'tag'", release_job
+            "github.event.workflow_run.conclusion == 'success'", publish_workflow
         )
-        self.assertIn("needs: [build-windows, build-linux]", release_job)
-        self.assertIn("contents: write", release_job)
-        self.assertIn("uses: actions/download-artifact@v4", release_job)
-        self.assertIn("pattern: ReelTag-*-x64", release_job)
-        self.assertIn('gh release create "$GITHUB_REF_NAME"', release_job)
-        self.assertIn('gh release upload "$GITHUB_REF_NAME"', release_job)
-        self.assertIn("--verify-tag", release_job)
+        self.assertIn("github.event.workflow_run.event == 'push'", publish_workflow)
+        self.assertIn(
+            "startsWith(github.event.workflow_run.head_branch, 'v')",
+            publish_workflow,
+        )
+        self.assertIn("contents: write", publish_workflow)
+        self.assertIn("uses: actions/download-artifact@v4", publish_workflow)
+        self.assertIn("pattern: ReelTag-*-x64", publish_workflow)
+        self.assertIn("run-id: ${{ github.event.workflow_run.id }}", publish_workflow)
+        self.assertIn('gh release create "$TAG_NAME"', publish_workflow)
+        self.assertIn('gh release upload "$TAG_NAME"', publish_workflow)
+        self.assertIn("--verify-tag", publish_workflow)
+        self.assertNotIn("  publish-release:\n", build_workflow)
 
     @unittest.skipUnless(
         os.name == "posix" and shutil.which("bash") and shutil.which("tar"),

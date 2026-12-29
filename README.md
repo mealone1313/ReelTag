@@ -172,9 +172,10 @@ linked system binaries. The CI-built static FFmpeg supports local files and
 uses zlib but does not include network support or external-library codecs.
 VLC is installed separately. Download tested archives from
 [GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
-Tagged Linux and Windows artifacts
-are published by `.github/workflows/portable-builds.yml` when a `v*` tag is
-pushed. CI builds and smoke-tests the Linux and Windows packages on their
+Tagged Linux and Windows artifacts are built by
+`.github/workflows/portable-builds.yml` and published by
+`.github/workflows/publish-release.yml` only after a successful direct `v*`
+tag build. CI builds and smoke-tests the Linux and Windows packages on their
 target platforms. Tagged Windows publishing requires the two Authenticode
 secrets documented in [CONTRIBUTING.md](CONTRIBUTING.md). The Linux package is
 built in a Fedora 45 container and targets Fedora 45 or newer. The Linux

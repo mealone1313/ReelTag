@@ -82,11 +82,13 @@ signing service or a stricter packaging policy can additionally sign supported
 PE files bundled inside the portable directory. Never commit, upload, echo, or
 paste the PFX, password, decoded bytes, or private key into logs or issues.
 
-After a `v*` tag passes the portable Windows and Linux jobs, the same workflow
-publishes both archives to the corresponding GitHub Release. It creates a
-release with generated notes when needed, or replaces the two assets on a
-rerun. Do not push a release tag until both signing secrets are configured and
-the full main-branch CI run is green.
+After a `v*` tag passes the portable Windows and Linux jobs, the separate
+post-build publishing workflow publishes both archives to the corresponding
+GitHub Release. It receives elevated `contents: write` access only after that
+successful tag build; reusable PR builds remain read-only. The publishing job
+creates a release with generated notes when needed, or replaces the two assets
+on a rerun. Do not push a release tag until both signing secrets are configured
+and the full main-branch CI run is green.
 
 References:
 
