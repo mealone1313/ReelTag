@@ -158,7 +158,7 @@ python -m pip install -r requirements-build.txt
 python build-portable.py --require-ffmpeg --ffmpeg-dir "path/to/portable-ffmpeg"
 ```
 
-The official CI matrix produces `ReelTag.exe` for Windows x64 and `ReelTag` for
+The official CI jobs produce `ReelTag.exe` for Windows x64 and `ReelTag` for
 Linux x64. The build script also supports macOS locally and creates a
 `ReelTag.app`, but macOS is not currently published as a release artifact.
 Keep the complete generated folder from `dist/` together on the USB drive,

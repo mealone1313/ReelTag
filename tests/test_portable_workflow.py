@@ -116,6 +116,7 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("QtWidgets.QApplication([])", verification)
         self.assertIn('ldd "$plugin_dir/platforms/libqxcb.so"', verification)
         self.assertIn('*"not found"*) exit 1', verification)
+
     def test_tagged_windows_release_is_signed_and_verified(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow = (
