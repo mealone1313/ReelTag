@@ -90,11 +90,11 @@ jobs:
             if (-not $signtool) {
               throw "Could not find the x64 Windows SDK signtool.exe."
             }
-            $executable = Get-Item dist/Reeltag-Portable-Windows-*/Reeltag.exe
+            $executable = Get-Item dist/ReelTag-Portable-Windows-*/ReelTag.exe
             & $signtool.FullName sign /f $certificate /p $env:WINDOWS_SIGNING_PASSWORD `
               /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" $executable.FullName
             if ($LASTEXITCODE -ne 0) {
-              throw "signtool failed to sign Reeltag.exe."
+              throw "signtool failed to sign ReelTag.exe."
             }
             & $signtool.FullName verify /pa /v $executable.FullName
             if ($LASTEXITCODE -ne 0) {
@@ -110,14 +110,14 @@ jobs:
       - name: Archive portable package
         shell: pwsh
         run: |
-          $package = Get-Item dist/Reeltag-Portable-Windows-* | Select-Object -First 1
-          Compress-Archive -Path $package.FullName -DestinationPath Reeltag-Windows-x64.zip
+          $package = Get-Item dist/ReelTag-Portable-Windows-* | Select-Object -First 1
+          Compress-Archive -Path $package.FullName -DestinationPath ReelTag-Windows-x64.zip
 
       - name: Upload USB package
         uses: actions/upload-artifact@v4
         with:
-          name: Reeltag-Windows-x64
-          path: Reeltag-Windows-x64.zip
+          name: ReelTag-Windows-x64
+          path: ReelTag-Windows-x64.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -175,7 +175,7 @@ jobs:
           zlib_version="$(rpm -q --qf '%{VERSION}' zlib-ng-compat-static)"
           git clone --quiet --depth 1 --branch "$zlib_version" https://github.com/zlib-ng/zlib-ng.git "$RUNNER_TEMP/zlib-ng-source"
           python build-portable.py --require-ffmpeg --ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static/bin"
-          for package in dist/Reeltag-Portable-Linux-*; do
+          for package in dist/ReelTag-Portable-Linux-*; do
             cp "$RUNNER_TEMP/ffmpeg-source/COPYING.LGPLv2.1" "$package/FFmpeg-LICENSE.txt"
             cp "$RUNNER_TEMP/zlib-ng-source/LICENSE.md" "$package/zlib-LICENSE.txt"
             printf '%s\n' \
@@ -191,12 +191,12 @@ jobs:
       - name: Archive portable package on Linux
         run: |
           cd dist
-          tar -czf "../Reeltag-Linux-x64.tar.gz" Reeltag-Portable-Linux-*
+          tar -czf "../ReelTag-Linux-x64.tar.gz" ReelTag-Portable-Linux-*
 
       - name: Upload USB package
         uses: actions/upload-artifact@v4
         with:
-          name: Reeltag-Linux-x64
-          path: Reeltag-Linux-x64.tar.gz
+          name: ReelTag-Linux-x64
+          path: ReelTag-Linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 30

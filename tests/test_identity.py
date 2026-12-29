@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,7 +35,7 @@ class RegisterVideoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             portable_root = root / "usb"
-            database_path = portable_root / "ReeltagData" / "tags.sqlite3"
+            database_path = portable_root / "ReelTagData" / "tags.sqlite3"
             old_path = root / "old-volume" / "Movies" / "clip.mp4"
             old_path.parent.mkdir(parents=True)
             old_path.write_bytes(b"portable video")
@@ -53,6 +54,39 @@ class RegisterVideoTests(unittest.TestCase):
                 ReelTag.search_videos(database_path, "favorite"),
                 [(str(new_path.resolve()), "favorite")],
             )
+
+    def test_portable_data_directory_prefers_reeltag_compatibility_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            portable_root = Path(temporary_directory)
+            legacy = portable_root / "ReeltagData"
+            with mock.patch.object(ReelTag, "PORTABLE_DIR", portable_root):
+                self.assertEqual(
+                    ReelTag.default_data_directory(), portable_root / "ReelTagData"
+                )
+                legacy.mkdir()
+                self.assertEqual(ReelTag.default_data_directory(), legacy)
+                (portable_root / "ReelTagData").mkdir()
+                self.assertEqual(
+                    ReelTag.default_data_directory(), portable_root / "ReelTagData"
+                )
+
+    def test_portable_marker_accepts_legacy_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            portable_root = Path(temporary_directory)
+            executable = portable_root / "_internal" / "bin"
+            executable.parent.mkdir()
+            with (
+                mock.patch.object(
+                    ReelTag, "application_directory", return_value=executable
+                ),
+                mock.patch.dict(os.environ, {}, clear=True),
+            ):
+                self.assertIsNone(ReelTag.portable_directory())
+                (portable_root / ".reeltag-portable").touch()
+                self.assertEqual(ReelTag.portable_directory(), portable_root)
+                (portable_root / ".reeltag-portable").unlink()
+                (portable_root / ".ReelTag-portable").touch()
+                self.assertEqual(ReelTag.portable_directory(), portable_root)
 
     def test_default_player_uses_macos_open_command(self) -> None:
         with mock.patch.object(ReelTag.sys, "platform", "darwin"):

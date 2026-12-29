@@ -1,4 +1,4 @@
--- VLC extension for editing the playing local video's tags in Reeltag.
+-- VLC extension for editing the playing local video's tags in ReelTag.
 
 local dialog
 local tag_input
@@ -7,11 +7,11 @@ local loaded_uri
 
 function descriptor()
     return {
-        title = "Reeltag",
+        title = "ReelTag",
         version = "1.1",
-        author = "Reeltag",
+        author = "ReelTag",
         shortdesc = "Tag the playing video",
-        description = "View and edit searchable tags for the current video in Reeltag.",
+        description = "View and edit searchable tags for the current video in ReelTag.",
         capabilities = { "menu", "input-listener" }
     }
 end
@@ -90,7 +90,7 @@ local function request_service(port, request, unavailable_message)
     vlc.net.close(fd)
 
     if not string.find(response, "\n", 1, true) or #response > 1048576 then
-        return nil, "Could not communicate with Reeltag."
+        return nil, "Could not communicate with ReelTag."
     end
     response = string.match(response, "^[^\n]*")
     if string.sub(response, 1, 6) == "ERROR\t" then
@@ -103,7 +103,7 @@ local function request_bridge(request)
     return request_service(
         47653,
         request,
-        "Open the Reeltag app, then try again."
+        "Open the ReelTag app, then try again."
     )
 end
 
@@ -120,7 +120,7 @@ local function load_tags()
     if not response then
         status_label:set_text(error_message)
     elseif string.sub(response, 1, 3) ~= "OK\t" then
-        status_label:set_text("Could not load tags. Is Reeltag up to date?")
+        status_label:set_text("Could not load tags. Is ReelTag up to date?")
     else
         loaded_uri = uri
         tag_input:set_text(decode_field(string.sub(response, 4)))
@@ -149,7 +149,7 @@ local function save_tags()
     elseif response == "OK" then
         status_label:set_text("Tags saved.")
     else
-        status_label:set_text("Could not save tags. Is Reeltag up to date?")
+        status_label:set_text("Could not save tags. Is ReelTag up to date?")
     end
 end
 

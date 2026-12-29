@@ -6,6 +6,9 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Canonical **ReelTag** spelling across the UI, documentation, portable artifact
+  names, and internal extension and launcher filenames, with legacy data and
+  installation paths retained through compatibility handling.
 - Authenticode signing and verification for tagged Windows releases.
 - Light and dark interface screenshots using generated sample data.
 - CI workflow running tests and syntax checks on pushes and pull requests.

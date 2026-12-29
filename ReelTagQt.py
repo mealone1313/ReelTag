@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional PySide6 frontend for Reeltag."""
+"""Optional PySide6 frontend for ReelTag."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def main() -> None:
                 return
             self.signals.finished.emit(result)
 
-    class ReeltagWindow(QtWidgets.QMainWindow):
+    class ReelTagWindow(QtWidgets.QMainWindow):
         refresh_requested = QtCore.Signal()
 
         def __init__(
@@ -86,7 +86,7 @@ def main() -> None:
                 self.start_live_tag_bridge()
 
         def _build_ui(self) -> None:
-            self.setWindowTitle("Reeltag")
+            self.setWindowTitle("ReelTag")
             self.resize(*ReelTag.MAIN_WINDOW_SIZE)
             central = QtWidgets.QWidget()
             self.setCentralWidget(central)
@@ -99,7 +99,7 @@ def main() -> None:
             sidebar.setFixedWidth(350)
             sidebar_layout = QtWidgets.QVBoxLayout(sidebar)
             sidebar_layout.setContentsMargins(16, 24, 16, 16)
-            brand = QtWidgets.QLabel("RT  Reeltag")
+            brand = QtWidgets.QLabel("RT  ReelTag")
             brand.setObjectName("brand")
             sidebar_layout.addWidget(brand)
             sidebar_layout.addSpacing(16)
@@ -1047,13 +1047,13 @@ def main() -> None:
     ReelTag.initialize_database(ReelTag.DB_PATH)
     ReelTag.rebase_portable_library(ReelTag.DB_PATH)
     application = QtWidgets.QApplication([])
-    application.setDesktopFileName("reeltag")
-    icon_path = Path(__file__).resolve().parent / "assets" / "reeltag.png"
+    application.setDesktopFileName("ReelTag")
+    icon_path = Path(__file__).resolve().parent / "assets" / "ReelTag.png"
     if icon_path.is_file():
         application.setWindowIcon(QtGui.QIcon(str(icon_path)))
-    application.setApplicationName("Reeltag")
-    application.setOrganizationName("Reeltag")
-    window = ReeltagWindow()
+    application.setApplicationName("ReelTag")
+    application.setOrganizationName("ReelTag")
+    window = ReelTagWindow()
     window.show()
     QtCore.QTimer.singleShot(0, window.activateWindow)
     QtCore.QTimer.singleShot(0, window.raise_)

@@ -32,7 +32,7 @@ else
 fi
 if [ "$status" -ne 0 ]; then
   if command -v notify-send >/dev/null 2>&1; then
-    notify-send "Reeltag" \
+    notify-send "ReelTag" \
       "Could not start. See $log_file for details." \
       --icon=dialog-error
   fi

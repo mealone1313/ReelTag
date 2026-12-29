@@ -10,12 +10,12 @@ from pathlib import Path
 
 def smoke_test(package: Path) -> None:
     suffix = ".exe" if os.name == "nt" else ""
-    executable = package / f"Reeltag{suffix}"
+    executable = package / f"ReelTag{suffix}"
     required = (
         executable,
-        package / ".reeltag-portable",
-        package / "VLC-extension" / "reeltag.lua",
-        package / "_internal" / "assets" / "reeltag.png",
+        package / ".ReelTag-portable",
+        package / "VLC-extension" / "ReelTag.lua",
+        package / "_internal" / "assets" / "ReelTag.png",
         package / "tools" / f"ffmpeg{suffix}",
         package / "tools" / f"ffprobe{suffix}",
     )
@@ -48,7 +48,7 @@ def smoke_test(package: Path) -> None:
                 "XDG_CACHE_HOME": str(root / "cache"),
             }
         )
-        database = root / "ReeltagData" / ".video-tags.sqlite3"
+        database = root / "ReelTagData" / ".video-tags.sqlite3"
         log_path = root / "startup.log"
         with log_path.open("w+", encoding="utf-8") as log:
             process = subprocess.Popen(
@@ -92,7 +92,7 @@ def smoke_test(package: Path) -> None:
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("Usage: python tests/smoke_portable.py DIST_DIRECTORY")
-    packages = list(Path(sys.argv[1]).resolve().glob("Reeltag-Portable-*"))
+    packages = list(Path(sys.argv[1]).resolve().glob("ReelTag-Portable-*"))
     if len(packages) != 1 or not packages[0].is_dir():
         raise SystemExit("Expected exactly one portable package in the dist directory")
     smoke_test(packages[0])

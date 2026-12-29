@@ -66,7 +66,7 @@ vlc = {
     }
 }
 
-dofile(assert(arg[1], "Expected the path to the Reeltag VLC extension"))
+dofile(assert(arg[1], "Expected the path to the ReelTag VLC extension"))
 assert(descriptor().capabilities[2] == "input-listener")
 responses = { "OK\tcaf%C3", "%A9%2C%20old\n" }
 activate()
@@ -110,9 +110,9 @@ available = false
 uri = "file:///fourth.mp4"
 input_changed()
 assert(input.text == "")
-assert(string.find(status.text, "Open the Reeltag app", 1, true))
+assert(string.find(status.text, "Open the ReelTag app", 1, true))
 buttons["Save tags"]()
-assert(string.find(status.text, "Open the Reeltag app", 1, true))
+assert(string.find(status.text, "Open the ReelTag app", 1, true))
 available = true
 responses = { "OK\tloaded\n" }
 buttons["Reload tags"]()
@@ -121,7 +121,7 @@ assert(input.text == "loaded")
 send_error = true
 local previous_closed = closed
 buttons["Reload tags"]()
-assert(string.find(status.text, "Open the Reeltag app", 1, true))
+assert(string.find(status.text, "Open the ReelTag app", 1, true))
 assert(closed == previous_closed + 1)
 send_error = false
 recv_hangup = true

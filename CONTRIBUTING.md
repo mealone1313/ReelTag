@@ -1,4 +1,4 @@
-# Contributing to Reeltag
+# Contributing to ReelTag
 
 ## Before submitting a change
 
@@ -23,8 +23,79 @@ Tagged Windows builds require two repository Actions secrets:
 - `WINDOWS_SIGNING_PASSWORD`: the certificate password.
 
 Store the certificate only in the protected GitHub secret, never in the
-repository. The tagged build signs and verifies `Reeltag.exe` with SHA-256 and
+repository. The tagged build signs and verifies `ReelTag.exe` with SHA-256 and
 a DigiCert RFC 3161 timestamp before creating the release archive.
+
+The current workflow expects a PKCS #12 (`.pfx`/`.p12`) file that contains:
+
+- an Authenticode code-signing certificate issued to the verified publisher
+  identity shown to users and whose Enhanced Key Usage permits code signing;
+- the matching exportable private key; and
+- the issuing intermediate certificate chain needed to validate to a trusted
+  root.
+
+Use an identity issued by a public CA in the Microsoft Trusted Root Program for
+a publicly distributed Windows release. A self-signed certificate is suitable
+only for local or managed-enterprise testing and does not provide public
+Windows or SmartScreen trust. Even a publicly trusted OV or EV signature can
+show an initial SmartScreen warning while the verified publisher identity
+builds reputation.
+
+Since June 2023, public CAs commonly require new code-signing private keys to
+remain in certified hardware or a cloud HSM. If the key is not exportable, do
+not weaken the provider's key protection or manufacture a PFX. Keep this
+workflow disabled for that certificate and integrate the CA's cloud/HSM signer
+(or a service such as Microsoft Artifact Signing) instead.
+
+For an authorized, exportable PFX:
+
+1. Use the certificate provider's Windows export flow. In Certificate Manager,
+   choose the signing certificate, select **All Tasks > Export**, export the
+   private key, include all certificates in the certification path, choose
+   PKCS #12, and set a strong PFX password.
+2. Convert the PFX locally without printing it:
+
+   ```powershell
+   [Convert]::ToBase64String(
+     [IO.File]::ReadAllBytes("C:\secure\reeltag-signing.pfx")
+   ) | Set-Clipboard
+   ```
+
+3. In **GitHub > Settings > Secrets and variables > Actions**, add the
+   clipboard value as `WINDOWS_SIGNING_CERTIFICATE` and the PFX password as
+   `WINDOWS_SIGNING_PASSWORD`. Clear the clipboard and keep the original PFX
+   outside the repository. A GitHub secret is limited to 48 KB, so an encoded
+   PFX that exceeds that limit must use a managed signer or another approved
+   secrets mechanism.
+4. Use repository or environment protection with the minimum required
+   reviewers. GitHub users with repository write access can use repository
+   secrets through Actions, so keep this capability limited to trusted
+   maintainers and review workflow/log behavior after configuration.
+5. After a signed test run, verify that `signtool verify /pa /v ReelTag.exe`
+   succeeds and identifies the intended publisher, and that the RFC 3161
+   timestamp is present. The workflow uses
+   `http://timestamp.digicert.com`, SHA-256 for both the file digest and
+   timestamp digest, and fails if signing or Authenticode verification fails.
+
+The workflow currently signs and verifies the main `ReelTag.exe`. A managed
+signing service or a stricter packaging policy can additionally sign supported
+PE files bundled inside the portable directory. Never commit, upload, echo, or
+paste the PFX, password, decoded bytes, or private key into logs or issues.
+
+After a `v*` tag passes the portable Windows and Linux jobs, the separate
+post-build publishing workflow publishes both archives to the corresponding
+GitHub Release. It receives elevated `contents: write` access only after that
+successful tag build; reusable PR builds remain read-only. The publishing job
+creates a release with generated notes when needed, or replaces the two assets
+on a rerun. Do not push a release tag until both signing secrets are configured
+and the full main-branch CI run is green.
+
+References:
+
+- [Microsoft SignTool guidance](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-sign-a-file)
+- [Microsoft Windows code-signing options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+- [GitHub Actions secrets reference](https://docs.github.com/en/actions/reference/security/secrets)
+- [GitHub Actions secure-use reference](https://docs.github.com/en/actions/reference/secure-use)
 
 ## AI-assisted contributions
 

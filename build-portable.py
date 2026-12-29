@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a native, USB-friendly Reeltag distribution."""
+"""Build a native, USB-friendly ReelTag distribution."""
 
 import argparse
 import os
@@ -103,8 +103,8 @@ def bundle_macos_libraries(tools_directory: Path, tool_names: list[str]) -> None
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Build Reeltag for the current operating system. Run this script "
-            "on Windows and Linux to create native USB bundles."
+            "Build ReelTag for the current operating system. Run this script "
+            "on Windows, Linux, or macOS to create native USB bundles."
         )
     )
     parser.add_argument(
@@ -151,7 +151,7 @@ def main() -> int:
         "--windowed",
         "--onedir",
         "--name",
-        "Reeltag",
+        "ReelTag",
         "--distpath",
         str(pyinstaller_dist),
         "--workpath",
@@ -159,21 +159,23 @@ def main() -> int:
         "--specpath",
         str(work_path),
         "--add-data",
-        os.pathsep.join((str(PROJECT_DIR / "assets" / "reeltag.png"), "assets")),
+        os.pathsep.join((str(PROJECT_DIR / "assets" / "ReelTag.png"), "assets")),
     ]
     if system == "windows":
-        command += ["--icon", str(PROJECT_DIR / "assets" / "reeltag.ico")]
+        command += ["--icon", str(PROJECT_DIR / "assets" / "ReelTag.ico")]
+    elif system == "darwin":
+        command += ["--icon", str(PROJECT_DIR / "assets" / "ReelTag.icns")]
     command.append(str(PROJECT_DIR / "ReelTagQt.py"))
     subprocess.run(command, cwd=PROJECT_DIR, check=True)
 
     machine = platform.machine().lower() or "native"
-    package_name = f"Reeltag-Portable-{platform.system()}-{machine}"
+    package_name = f"ReelTag-Portable-{platform.system()}-{machine}"
     package_dir = output / package_name
     shutil.rmtree(package_dir, ignore_errors=True)
     package_dir.mkdir(parents=True)
 
     if system in ("windows", "linux"):
-        built_application = pyinstaller_dist / "Reeltag"
+        built_application = pyinstaller_dist / "ReelTag"
         for item in built_application.iterdir():
             target = package_dir / item.name
             if item.is_dir():
@@ -182,20 +184,20 @@ def main() -> int:
                 shutil.copy2(item, target)
     else:
         shutil.copytree(
-            pyinstaller_dist / "Reeltag.app",
-            package_dir / "Reeltag.app",
+            pyinstaller_dist / "ReelTag.app",
+            package_dir / "ReelTag.app",
             symlinks=True,
         )
 
-    (package_dir / ".reeltag-portable").write_text(
-        "Native Reeltag USB distribution\n", encoding="utf-8"
+    (package_dir / ".ReelTag-portable").write_text(
+        "Native ReelTag USB distribution\n", encoding="utf-8"
     )
-    (package_dir / "ReeltagData").mkdir()
+    (package_dir / "ReelTagData").mkdir()
     integration_dir = package_dir / "VLC-extension"
     integration_dir.mkdir()
     shutil.copy2(
-        PROJECT_DIR / "integrations" / "vlc" / "ReelTags_vlc.lua",
-        integration_dir / "reeltag.lua",
+        PROJECT_DIR / "integrations" / "vlc" / "ReelTag_vlc.lua",
+        integration_dir / "ReelTag.lua",
     )
 
     tools_directory = package_dir / "tools"
@@ -214,11 +216,11 @@ def main() -> int:
             parser.error(str(error))
 
     if system == "windows":
-        launch_instruction = "Run Reeltag.exe."
+        launch_instruction = "Run ReelTag.exe."
     elif system == "linux":
-        launch_instruction = "Run ./Reeltag from this folder."
+        launch_instruction = "Run ./ReelTag from this folder."
     else:
-        launch_instruction = "Open Reeltag.app (Control-click > Open on first launch)."
+        launch_instruction = "Open ReelTag.app (Control-click > Open on first launch)."
     ffmpeg_instruction = (
         "Bundled FFmpeg enables thumbnails and runtime totals."
         if copied_tools == ["ffmpeg", "ffprobe"]
@@ -227,15 +229,15 @@ def main() -> int:
     (package_dir / "START-HERE.txt").write_text(
         "\n".join(
             (
-                "Reeltag portable package",
+                "ReelTag portable package",
                 "",
                 launch_instruction,
                 "Keep the entire folder together on the USB drive; do not copy only "
                 "the executable or application bundle.",
-                "The on-USB library database is stored in ReeltagData.",
+                "The on-USB library database is stored in ReelTagData.",
                 ffmpeg_instruction,
                 "",
-                "To use live tagging, copy VLC-extension/reeltag.lua into VLC's Lua "
+                "To use live tagging, copy VLC-extension/ReelTag.lua into VLC's Lua "
                 "extensions directory on this computer.",
                 "Build a separate package on the other operating system; this package "
                 "is native to the operating system on which it was built.",

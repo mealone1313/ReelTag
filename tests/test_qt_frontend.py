@@ -1,4 +1,5 @@
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,21 +20,39 @@ class QtFrontendSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             environment = os.environ.copy()
             environment["HOME"] = home
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in sys.path if path
+            )
             data_home = Path(home) / "xdg-data"
             environment["XDG_DATA_HOME"] = str(data_home)
             Path(home, "Desktop").mkdir()
             old_desktop = data_home / "applications"
             old_desktop.mkdir(parents=True)
+            (old_desktop / "reeltag.desktop").write_text(
+                "[Desktop Entry]\nName=Old Reeltag\n", encoding="utf-8"
+            )
             (old_desktop / "reeltag-qt.desktop").write_text(
                 "[Desktop Entry]\nName=Old Reeltag Qt\n", encoding="utf-8"
             )
+            old_icon = data_home / "icons/hicolor/256x256/apps/reeltag.png"
+            old_icon.parent.mkdir(parents=True)
+            old_icon.touch()
+            old_vlc_extension = data_home / "vlc/lua/extensions/reeltag.lua"
+            old_vlc_extension.parent.mkdir(parents=True)
+            old_vlc_extension.touch()
             old_app_dir = Path(home) / ".local" / "opt" / "reeltag"
             old_app_dir.mkdir(parents=True)
             (old_app_dir / "reeltag.py").write_text(
                 "# old Tkinter entry point\n", encoding="utf-8"
             )
+            (old_app_dir / "launch-reeltag-qt.sh").write_text(
+                "# old Qt launcher\n", encoding="utf-8"
+            )
             (Path(home) / "Desktop" / "Reeltag Qt.desktop").write_text(
                 "[Desktop Entry]\nName=Old Reeltag Qt\n", encoding="utf-8"
+            )
+            (Path(home, "Desktop") / "Reeltag.desktop").write_text(
+                "[Desktop Entry]\nName=Old Reeltag\n", encoding="utf-8"
             )
             result = subprocess.run(
                 [str(project / "install-video-tags.sh")],
@@ -45,13 +64,13 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            desktop_file = data_home / "applications" / "reeltag.desktop"
+            desktop_file = data_home / "applications" / "ReelTag.desktop"
             installed_app = Path(home) / ".local" / "opt" / "reeltag" / "ReelTagQt.py"
             installed_core = (
                 Path(home) / ".local" / "opt" / "reeltag" / "reeltag_core.py"
             )
             installed_launcher = (
-                Path(home) / ".local" / "opt" / "reeltag" / "launch-reeltag-qt.sh"
+                Path(home) / ".local" / "opt" / "reeltag" / "launch-reeltag.sh"
             )
             python_executable = (
                 Path(home) / ".local" / "opt" / "reeltag" / "python-executable"
@@ -59,6 +78,18 @@ class QtFrontendSmokeTests(unittest.TestCase):
             python_path = Path(home) / ".local" / "opt" / "reeltag" / "python-path"
             contents = desktop_file.read_text(encoding="utf-8")
             self.assertIn(f"Exec={installed_launcher}", contents)
+            self.assertIn("Name=ReelTag", contents)
+            installed_icon = (
+                data_home / "icons" / "hicolor" / "256x256" / "apps" / "ReelTag.png"
+            )
+            self.assertIn(f"Icon={installed_icon}", contents)
+            self.assertEqual(
+                installed_icon.read_bytes(),
+                (project / "assets" / "ReelTag.png").read_bytes(),
+            )
+            self.assertTrue((data_home / "vlc/lua/extensions/ReelTag.lua").is_file())
+            self.assertFalse(old_icon.exists())
+            self.assertFalse(old_vlc_extension.exists())
             self.assertTrue(installed_app.is_file())
             self.assertTrue(installed_core.is_file())
             self.assertTrue(installed_launcher.is_file())
@@ -67,25 +98,27 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 Path(sys.executable).resolve(),
             )
             self.assertTrue(python_path.read_text(encoding="utf-8").strip())
-            self.assertTrue(
-                (
-                    Path(home) / ".local" / "opt" / "reeltag" / "assets" / "reeltag.png"
-                ).is_file()
+            self.assertEqual(
+                (old_app_dir / "assets" / "ReelTag.png").read_bytes(),
+                (project / "assets" / "ReelTag.png").read_bytes(),
             )
-            self.assertTrue(Path(home, "Desktop", "Reeltag.desktop").is_file())
+            self.assertTrue(Path(home, "Desktop", "ReelTag.desktop").is_file())
+            self.assertFalse((data_home / "applications/reeltag.desktop").exists())
             self.assertFalse(
                 (data_home / "applications" / "reeltag-qt.desktop").exists()
             )
             self.assertFalse((old_app_dir / "reeltag.py").exists())
+            self.assertFalse((old_app_dir / "launch-reeltag-qt.sh").exists())
             self.assertFalse((Path(home) / "Desktop" / "Reeltag Qt.desktop").exists())
+            self.assertFalse((Path(home, "Desktop") / "Reeltag.desktop").exists())
 
     def test_qt_launcher_uses_recorded_python_and_replaces_stale_log(self) -> None:
         project = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as home:
             app_dir = Path(home) / ".local" / "opt" / "reeltag"
             app_dir.mkdir(parents=True)
-            launcher = app_dir / "launch-reeltag-qt.sh"
-            launcher.write_bytes((project / "launch-reeltag-qt.sh").read_bytes())
+            launcher = app_dir / "launch-reeltag.sh"
+            launcher.write_bytes((project / "launch-reeltag.sh").read_bytes())
             launcher.chmod(0o755)
             fake_python = Path(home) / "fake-python"
             fake_python.write_text(
@@ -181,7 +214,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 window = next(
                     widget
                     for widget in application.topLevelWidgets()
-                    if widget.windowTitle() == "Reeltag"
+                    if widget.windowTitle() == "ReelTag"
                 )
                 application.processEvents()
                 sidebar = window.findChild(QtWidgets.QFrame, "sidebar")
@@ -297,6 +330,66 @@ class QtFrontendSmokeTests(unittest.TestCase):
         requirements = (project / "requirements-build.txt").read_text(encoding="utf-8")
 
         self.assertIn('PROJECT_DIR / "ReelTagQt.py"', source)
-        self.assertIn('PROJECT_DIR / "assets" / "reeltag.png"', source)
+        self.assertIn('PROJECT_DIR / "assets" / "ReelTag.png"', source)
+        self.assertIn('PROJECT_DIR / "assets" / "ReelTag.ico"', source)
+        self.assertIn('PROJECT_DIR / "assets" / "ReelTag.icns"', source)
         self.assertIn("-r requirements-qt.txt", requirements)
         self.assertIn('("windows", "linux", "darwin")', source)
+
+    def test_platform_icons_match_runtime_artwork(self) -> None:
+        try:
+            from PySide6 import QtCore, QtGui
+        except ImportError as error:
+            self.skipTest(f"PySide6 unavailable: {error}")
+
+        assets = Path(__file__).resolve().parents[1] / "assets"
+        image = QtGui.QImage(str(assets / "ReelTag.png"))
+        self.assertFalse(image.isNull())
+
+        ico = (assets / "ReelTag.ico").read_bytes()
+        reserved, kind, count = struct.unpack_from("<HHH", ico)
+        self.assertEqual((reserved, kind), (0, 1))
+        sizes = set()
+        largest = None
+        for index in range(count):
+            width, height, _, _, _, _, length, offset = struct.unpack_from(
+                "<BBBBHHII", ico, 6 + index * 16
+            )
+            size = (width or 256, height or 256)
+            sizes.add(size)
+            if size == (256, 256):
+                largest = QtGui.QImage.fromData(ico[offset : offset + length])
+        self.assertTrue({(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes)
+        self.assertIsNotNone(largest)
+        self.assertFalse(largest.isNull())
+        scaled = image.scaled(
+            256,
+            256,
+            QtCore.Qt.AspectRatioMode.IgnoreAspectRatio,
+            QtCore.Qt.TransformationMode.SmoothTransformation,
+        )
+        differences = []
+        for y in range(0, 256, 4):
+            for x in range(0, 256, 4):
+                actual, expected = largest.pixelColor(x, y), scaled.pixelColor(x, y)
+                differences.extend(
+                    abs(a - b) for a, b in zip(actual.getRgb(), expected.getRgb())
+                )
+        self.assertLess(sum(differences) / len(differences), 3)
+
+        icns = (assets / "ReelTag.icns").read_bytes()
+        self.assertEqual(icns[:4], b"icns")
+        self.assertEqual(struct.unpack_from(">I", icns, 4)[0], len(icns))
+        offset = 8
+        mac_image = None
+        while offset < len(icns):
+            kind, length = struct.unpack_from(">4sI", icns, offset)
+            self.assertGreaterEqual(length, 8)
+            self.assertLessEqual(offset + length, len(icns))
+            if kind == b"ic10":
+                mac_image = QtGui.QImage.fromData(icns[offset + 8 : offset + length])
+            offset += length
+        self.assertEqual(offset, len(icns))
+        self.assertIsNotNone(mac_image)
+        self.assertFalse(mac_image.isNull())
+        self.assertEqual(mac_image, image)

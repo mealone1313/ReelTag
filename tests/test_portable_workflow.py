@@ -59,8 +59,8 @@ class PortableWorkflowTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("Compress-Archive", workflow)
-        self.assertIn("Reeltag-Linux-x64.tar.gz", workflow)
-        self.assertIn("Reeltag-Windows-x64.zip", workflow)
+        self.assertIn("ReelTag-Linux-x64.tar.gz", workflow)
+        self.assertIn("ReelTag-Windows-x64.zip", workflow)
         self.assertIn("glibc-static", workflow)
         self.assertIn("python3.13-devel", workflow)
         self.assertIn("zlib-ng-compat-static", workflow)
@@ -131,6 +131,33 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn(" /fd SHA256 /td SHA256 /tr ", workflow)
         self.assertIn(" verify /pa /v ", workflow)
 
+    def test_tag_workflow_publishes_built_archives_to_github_release(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        build_workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        publish_workflow = (
+            project / ".github" / "workflows" / "publish-release.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('workflows: ["Build portable apps"]', publish_workflow)
+        self.assertIn(
+            "github.event.workflow_run.conclusion == 'success'", publish_workflow
+        )
+        self.assertIn("github.event.workflow_run.event == 'push'", publish_workflow)
+        self.assertIn(
+            "startsWith(github.event.workflow_run.head_branch, 'v')",
+            publish_workflow,
+        )
+        self.assertIn("contents: write", publish_workflow)
+        self.assertIn("uses: actions/download-artifact@v4", publish_workflow)
+        self.assertIn("pattern: ReelTag-*-x64", publish_workflow)
+        self.assertIn("run-id: ${{ github.event.workflow_run.id }}", publish_workflow)
+        self.assertIn('gh release create "$TAG_NAME"', publish_workflow)
+        self.assertIn('gh release upload "$TAG_NAME"', publish_workflow)
+        self.assertIn("--verify-tag", publish_workflow)
+        self.assertNotIn("  publish-release:\n", build_workflow)
+
     @unittest.skipUnless(
         os.name == "posix" and shutil.which("bash") and shutil.which("tar"),
         "Linux archive step requires bash and tar",
@@ -145,7 +172,7 @@ class PortableWorkflowTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            package = root / "dist" / "Reeltag-Portable-Linux-x86_64"
+            package = root / "dist" / "ReelTag-Portable-Linux-x86_64"
             (package / "_internal").mkdir(parents=True)
             (package / "_internal" / "library.so").write_text("library")
             (package / ".hidden").write_text("hidden")
@@ -156,7 +183,7 @@ class PortableWorkflowTests(unittest.TestCase):
                 check=True,
             )
 
-            with tarfile.open(root / "Reeltag-Linux-x64.tar.gz") as archive:
+            with tarfile.open(root / "ReelTag-Linux-x64.tar.gz") as archive:
                 self.assertIn(
                     f"{package.name}/_internal/library.so", archive.getnames()
                 )

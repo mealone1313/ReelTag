@@ -1,0 +1,44 @@
+name: Publish tagged release
+
+on:
+  workflow_run:
+    workflows: ["Build portable apps"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  publish-release:
+    name: Publish GitHub release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download portable archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ReelTag-*-x64
+          path: release-assets
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --verify-tag \
+              --generate-notes \
+              --title "ReelTag $TAG_NAME"
+          fi
