@@ -163,7 +163,9 @@ Linux x64. The build script also supports macOS locally and creates a
 `ReelTag.app`, but macOS is not currently published as a release artifact.
 Keep the complete generated folder from `dist/` together on the USB drive,
 including `tools/`, `_internal/`, `ReelTagData/`, and
-`VLC-extension/ReelTag.lua`.
+`VLC-extension/ReelTag.lua`. When upgrading the portable VLC integration,
+remove the old `reeltag.lua` before copying `ReelTag.lua` so VLC cannot load
+both files as separate extensions.
 
 The FFmpeg directory must provide the target operating system's `ffmpeg` and
 `ffprobe` binaries plus any required `.dll` or `.dylib` dependencies. Linux
