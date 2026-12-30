@@ -53,9 +53,12 @@ filenames. New packages use the canonical `ReelTag-*` names.
 ## Highlights
 
 - Search tags with OR, comma-separated terms, or `AND` matching.
+- Add individual videos or recursively scan a folder, with cancellable
+  validation and atomic batch imports.
 - Filter a library by the parent-folder category of each video.
 - Add, remove, edit, and relink tags when media files move.
 - Generate thumbnails and combined runtimes with FFmpeg.
+- Complete tags from existing suggestions while editing.
 - Play the current result set in a supported media player.
 - Save search-result playlists into a running VLC instance.
 - Tag the currently playing local video through a VLC extension.
@@ -189,9 +192,20 @@ paths after a drive-letter or volume-name change by matching content hashes.
 Legacy `ReeltagData/` libraries remain readable. External videos still require
 relinking when their host path changes.
 
+To update a portable app safely, extract the new release to a new folder, copy
+`ReelTagData/` (or the legacy `ReeltagData/`) into it, then run the new copy and
+confirm the library is visible before removing the old package. If the new
+release already contains an empty `ReelTagData/`, preserve the folder contents
+from the populated old release. Use **Data & about** to create a backup before
+the first run after a major update. Uninstalling a portable release means
+removing its extracted application folder only after separately backing up its
+data folder; ReelTag never deletes that data during an update.
+
 ## Library workflow
 
-1. Choose **Add videos** and select video files or browse a folder.
+1. Choose **Add videos** for selected files or **Add folder** to scan a folder
+   recursively. Imports validate the full selection before committing it; a bad
+   file cancels the batch without adding earlier files.
 2. Select videos and use **Tag actions** to add or remove comma-separated tags.
    **Edit video tags** replaces the tags for one video.
 3. Enter tags in **Search tags**:
@@ -209,6 +223,18 @@ Choose **Relink videos** to reconnect moved files or add unregistered videos.
 Scans support `.mp4`, `.mov`, and `.mkv` case-insensitively and do not follow
 symbolic links. Missing entries retain their tags when a content-hash match is
 found. A moved file with no saved hash cannot be matched automatically.
+
+### Keyboard and accessibility
+
+- `Ctrl+O`: Add videos
+- `Ctrl+Shift+O`: Add folder
+- `Ctrl+F`: Focus tag search
+- `Ctrl+R`: Refresh the library
+- `Esc`: Clear the current result selection
+
+The primary controls expose accessible names to screen readers. The table
+supports multi-row keyboard selection, and the empty state provides an Add
+videos action.
 
 ## VLC live tagging
 
@@ -242,6 +268,26 @@ directories.
 The database stores paths, SHA-256 hashes, and tags. ReelTag does not copy media
 contents or persist thumbnails. External players and operating systems may
 maintain their own caches.
+
+Use **Data & about** to see the application version and exact database path,
+create a backup, restore a `.sqlite3` backup, or open the data folder. Backups
+are saved under `backups/` next to the database. ReelTag creates a pre-migration
+backup before schema changes. A restore first preserves the current database
+and keeps the saved database as the selected library only after its integrity
+check succeeds.
+
+If ReelTag cannot open or validate the database, startup reports the path and
+offers three explicit recovery choices: open the data folder, restore a backup,
+or preserve the original and create a new empty library. Corrupt files and
+SQLite sidecars are renamed rather than silently deleted or overwritten.
+
+On Linux, rerun `install-video-tags.sh` from an updated checkout to update the
+application without changing the database in the XDG data directory. To
+uninstall the installed launcher, remove `~/.local/opt/reeltag`,
+`~/.local/share/applications/reeltag.desktop`, its icon, Desktop shortcut, and
+VLC extension only if present; back up the XDG data directory first if the
+library must be retained. The installer never removes the library during an
+update.
 
 ## Project structure
 

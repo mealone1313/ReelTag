@@ -57,6 +57,116 @@ def main() -> None:
                 return
             self.signals.finished.emit(result)
 
+    class TagCompleter(QtWidgets.QCompleter):
+        def __init__(
+            self,
+            model: QtCore.QStringListModel,
+            editor: QtWidgets.QLineEdit,
+        ) -> None:
+            super().__init__(model, editor)
+            self.editor = editor
+
+        def splitPath(self, path: str) -> list[str]:
+            return [path.rsplit(",", 1)[-1].strip()]
+
+        def pathFromIndex(self, index: QtCore.QModelIndex) -> str:
+            text = self.editor.text()
+            prefix, separator, _ = text.rpartition(",")
+            completed = index.data()
+            if separator:
+                return f"{prefix},{completed if completed.startswith(' ') else ' ' + completed}"
+            return str(completed)
+
+    def _open_data_directory(db_path: Path) -> None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(db_path.parent)))
+
+    def _choose_database_backup(db_path: Path, parent: QtWidgets.QWidget | None):
+        initial = ReelTag.database_backup_directory(db_path)
+        if not initial.is_dir():
+            initial = db_path.parent
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            parent,
+            "Choose a ReelTag database backup",
+            str(initial),
+            "SQLite databases (*.sqlite3);;All files (*)",
+        )
+        return Path(path) if path else None
+
+    def _show_database_recovery(
+        db_path: Path,
+        error: Exception,
+        parent: QtWidgets.QWidget | None = None,
+    ) -> bool:
+        while True:
+            dialog = QtWidgets.QMessageBox(parent)
+            dialog.setIcon(QtWidgets.QMessageBox.Icon.Critical)
+            dialog.setWindowTitle("ReelTag library unavailable")
+            dialog.setText("ReelTag could not safely open its library database.")
+            dialog.setInformativeText(
+                f"Data path:\n{db_path}\n\n"
+                "You can open the data folder, restore a backup, or create a new "
+                "database after ReelTag preserves the original file."
+            )
+            dialog.setDetailedText(str(error))
+            open_button = dialog.addButton(
+                "Open data folder", QtWidgets.QMessageBox.ButtonRole.ActionRole
+            )
+            restore_button = dialog.addButton(
+                "Restore backup...", QtWidgets.QMessageBox.ButtonRole.ActionRole
+            )
+            reset_button = dialog.addButton(
+                "Preserve original and reset",
+                QtWidgets.QMessageBox.ButtonRole.DestructiveRole,
+            )
+            dialog.addButton(QtWidgets.QMessageBox.StandardButton.Close)
+            dialog.exec()
+            clicked = dialog.clickedButton()
+            if clicked is open_button:
+                _open_data_directory(db_path)
+                continue
+            if clicked is restore_button:
+                backup = _choose_database_backup(db_path, parent)
+                if backup is None:
+                    continue
+                try:
+                    ReelTag.restore_database_backup(db_path, backup)
+                    QtWidgets.QMessageBox.information(
+                        parent,
+                        "Database restored",
+                        f"Restored {backup}.\nThe previous database was preserved.",
+                    )
+                    return True
+                except (OSError, sqlite3.Error, RuntimeError) as restore_error:
+                    error = restore_error
+                    continue
+            if clicked is reset_button:
+                answer = QtWidgets.QMessageBox.question(
+                    parent,
+                    "Preserve original and reset",
+                    "ReelTag will rename the current database and related sidecar "
+                    "files, then create a new empty library. No media files will "
+                    "be touched. Continue?",
+                    QtWidgets.QMessageBox.StandardButton.Yes
+                    | QtWidgets.QMessageBox.StandardButton.No,
+                    QtWidgets.QMessageBox.StandardButton.No,
+                )
+                if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+                    continue
+                try:
+                    preserved = ReelTag.reset_database_preserving_original(db_path)
+                    QtWidgets.QMessageBox.information(
+                        parent,
+                        "New library created",
+                        "The original database was preserved at:\n"
+                        f"{preserved or 'no original file existed'}",
+                    )
+                    return True
+                except (OSError, sqlite3.Error, RuntimeError) as reset_error:
+                    error = reset_error
+                    continue
+            return False
+
     class ReelTagWindow(QtWidgets.QMainWindow):
         refresh_requested = QtCore.Signal()
 
@@ -69,12 +179,15 @@ def main() -> None:
             self.db_path = Path(db_path)
             self.current_video: str | None = None
             self.imported_paths: list[str] = []
+            self.library_video_count = 0
             self.player_by_label: dict[str, tuple[str, ...] | None] = {
                 "System default": None
             }
             self.player_by_label.update(ReelTag.available_media_players())
             self._vlc_http_password: str | None = None
             self.bridge: ReelTag.LiveTagBridge | None = None
+            self.bridge_thread: threading.Thread | None = None
+            self._live_bridge_enabled = start_bridge
             self.task_pool = QtCore.QThreadPool.globalInstance()
             self.dark_mode = False
             self.tasks: list[BackgroundTask] = []
@@ -106,6 +219,8 @@ def main() -> None:
             for label, action in (
                 ("Library", self.clear_search),
                 ("Add videos", self.add_videos),
+                ("Add folder", self.add_folder),
+                ("Data & about", self.show_data_and_about),
                 ("Tags", lambda: self.tag_entry.setFocus()),
                 ("Play all", self.play_results),
                 ("Relink videos", self.relink_videos),
@@ -177,6 +292,7 @@ def main() -> None:
             self.category_picker.currentTextChanged.connect(self.refresh)
             self.search_entry = QtWidgets.QLineEdit()
             self.search_entry.setPlaceholderText("Search tags")
+            self.search_entry.setAccessibleName("Search tags")
             self.search_entry.returnPressed.connect(self.search)
             search_button = QtWidgets.QPushButton("Search")
             search_button.setProperty("primary", True)
@@ -213,7 +329,18 @@ def main() -> None:
             tag_actions = QtWidgets.QHBoxLayout()
             self.tag_entry = QtWidgets.QLineEdit()
             self.tag_entry.setPlaceholderText("Enter comma-separated tags")
+            self.tag_entry.setAccessibleName("Comma-separated tags")
             self.tag_entry.returnPressed.connect(self.add_tags_to_selected)
+            self.tag_model = QtCore.QStringListModel(self)
+            self.tag_completer = TagCompleter(self.tag_model, self.tag_entry)
+            self.tag_completer.setCaseSensitivity(
+                QtCore.Qt.CaseSensitivity.CaseInsensitive
+            )
+            self.tag_completer.setCompletionMode(
+                QtWidgets.QCompleter.CompletionMode.PopupCompletion
+            )
+            self.tag_completer.setFilterMode(QtCore.Qt.MatchFlag.MatchContains)
+            self.tag_entry.setCompleter(self.tag_completer)
             tag_actions.addWidget(self.tag_entry, 1)
             self.tag_action_button = QtWidgets.QPushButton("Tag actions")
             tag_menu = QtWidgets.QMenu(self.tag_action_button)
@@ -235,6 +362,9 @@ def main() -> None:
             self.results_summary = QtWidgets.QLabel("Results: 0 videos")
             self.results_summary.setObjectName("muted")
             results_header.addWidget(self.results_summary)
+            self.runtime_summary = QtWidgets.QLabel("Combined runtime: --")
+            self.runtime_summary.setObjectName("muted")
+            results_header.addWidget(self.runtime_summary)
             results_layout.addLayout(results_header)
             actions = QtWidgets.QHBoxLayout()
             for label, action in (
@@ -248,7 +378,9 @@ def main() -> None:
                 actions.addWidget(button)
             actions.addStretch()
             results_layout.addLayout(actions)
+            self.results_stack = QtWidgets.QStackedWidget()
             self.results = QtWidgets.QTableWidget(0, 4)
+            self.results.setAccessibleName("Video library results")
             self.results.setHorizontalHeaderLabels(
                 ["Preview", "Video", "Tags", "Location status"]
             )
@@ -280,7 +412,24 @@ def main() -> None:
             header_view.resizeSection(2, 220)
             header_view.setSectionResizeMode(3, QtWidgets.QHeaderView.ResizeMode.Fixed)
             header_view.resizeSection(3, 250)
-            results_layout.addWidget(self.results, 1)
+            self.results_stack.addWidget(self.results)
+            empty_state = QtWidgets.QWidget()
+            self.empty_state = empty_state
+            empty_state.setObjectName("libraryEmptyState")
+            empty_layout = QtWidgets.QVBoxLayout(empty_state)
+            empty_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            self.empty_state_label = QtWidgets.QLabel()
+            self.empty_state_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            empty_layout.addWidget(self.empty_state_label)
+            empty_add_button = QtWidgets.QPushButton("+ Add videos")
+            empty_add_button.setProperty("primary", True)
+            empty_add_button.setAccessibleName("Add videos to library")
+            empty_add_button.clicked.connect(self.add_videos)
+            empty_layout.addWidget(
+                empty_add_button, alignment=QtCore.Qt.AlignmentFlag.AlignCenter
+            )
+            self.results_stack.addWidget(empty_state)
+            results_layout.addWidget(self.results_stack, 1)
             main_layout.addWidget(results_card, 1)
 
             footer = QtWidgets.QHBoxLayout()
@@ -301,6 +450,7 @@ def main() -> None:
             shell.addWidget(main_scroller, 1)
 
             self.statusBar().hide()
+            self._configure_shortcuts()
             try:
                 self.dark_mode = ReelTag.load_dark_mode_preference()
                 self.dark_mode_check.setChecked(self.dark_mode)
@@ -312,6 +462,20 @@ def main() -> None:
             card.setObjectName("card")
             card.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
             return card
+
+        def _configure_shortcuts(self) -> None:
+            shortcuts = (
+                ("Ctrl+O", self.add_videos),
+                ("Ctrl+Shift+O", self.add_folder),
+                ("Ctrl+F", self.search_entry.setFocus),
+                ("Ctrl+R", self.refresh),
+                ("Escape", self.clear_selection),
+            )
+            self._shortcuts = []
+            for sequence, callback in shortcuts:
+                shortcut = QtGui.QShortcut(QtGui.QKeySequence(sequence), self)
+                shortcut.activated.connect(callback)
+                self._shortcuts.append(shortcut)
 
         def _apply_theme(self) -> None:
             if self.dark_mode:
@@ -480,6 +644,78 @@ def main() -> None:
             except RuntimeError as error:
                 self._show_error("Appearance preference not saved", str(error))
 
+        def _show_database_error(self, error: Exception) -> None:
+            self._quiesce_database_access()
+            try:
+                recovered = _show_database_recovery(self.db_path, error, self)
+                if recovered:
+                    self.refresh()
+                else:
+                    self.status_label.setText(
+                        f"Video library unavailable: {self.db_path}"
+                    )
+            finally:
+                if self._live_bridge_enabled and self.bridge is None:
+                    self.start_live_tag_bridge()
+
+        def _quiesce_database_access(self) -> None:
+            self.stop_live_tag_bridge()
+            self.task_pool.waitForDone()
+
+        def show_data_and_about(self) -> None:
+            try:
+                backups = ReelTag.list_database_backups(self.db_path)
+            except OSError as error:
+                self._show_database_error(error)
+                return
+            dialog = QtWidgets.QMessageBox(self)
+            dialog.setIcon(QtWidgets.QMessageBox.Icon.Information)
+            dialog.setWindowTitle("Data and about ReelTag")
+            dialog.setText(f"ReelTag {ReelTag.APPLICATION_VERSION}")
+            dialog.setInformativeText(
+                f"Database: {self.db_path}\n\n"
+                f"Backups: {len(backups)} saved in "
+                f"{ReelTag.database_backup_directory(self.db_path)}"
+            )
+            backup_button = dialog.addButton(
+                "Create backup", QtWidgets.QMessageBox.ButtonRole.ActionRole
+            )
+            restore_button = dialog.addButton(
+                "Restore backup...", QtWidgets.QMessageBox.ButtonRole.ActionRole
+            )
+            open_button = dialog.addButton(
+                "Open data folder", QtWidgets.QMessageBox.ButtonRole.ActionRole
+            )
+            dialog.addButton(QtWidgets.QMessageBox.StandardButton.Close)
+            dialog.exec()
+            clicked = dialog.clickedButton()
+            try:
+                if clicked is backup_button:
+                    backup = ReelTag.create_database_backup(self.db_path)
+                    self._show_info(
+                        "Backup created",
+                        f"Database backup saved to:\n{backup}",
+                    )
+                elif clicked is restore_button:
+                    backup = _choose_database_backup(self.db_path, self)
+                    if backup is not None:
+                        self._quiesce_database_access()
+                        try:
+                            ReelTag.restore_database_backup(self.db_path, backup)
+                            self.refresh()
+                            self._show_info(
+                                "Database restored",
+                                f"Restored {backup}. The previous database "
+                                "was preserved.",
+                            )
+                        finally:
+                            if self._live_bridge_enabled and self.bridge is None:
+                                self.start_live_tag_bridge()
+                elif clicked is open_button:
+                    _open_data_directory(self.db_path)
+            except (OSError, sqlite3.Error, RuntimeError) as error:
+                self._show_error("Database operation failed", str(error))
+
         def _run_task(
             self,
             operation: Callable[..., object],
@@ -513,6 +749,7 @@ def main() -> None:
             try:
                 ReelTag.initialize_database(self.db_path)
                 count = ReelTag.get_library_video_count(self.db_path)
+                self.library_video_count = count
                 categories = ReelTag.get_video_categories(self.db_path)
                 selected_category = (
                     self.category_picker.currentText()
@@ -530,7 +767,10 @@ def main() -> None:
                 )
                 query = self.search_entry.text().strip()
                 category = self._selected_category()
-                if query or category:
+                self.tag_model.setStringList(
+                    ReelTag.get_category_tags(self.db_path, category)
+                )
+                if query or category or not self.imported_paths:
                     self._display_videos(
                         ReelTag.search_videos(self.db_path, query, category)
                     )
@@ -539,7 +779,7 @@ def main() -> None:
                         ReelTag.get_videos_by_paths(self.db_path, self.imported_paths)
                     )
             except (OSError, sqlite3.Error, RuntimeError) as error:
-                self._show_error("Video library unavailable", str(error))
+                self._show_database_error(error)
 
         def search(self) -> None:
             category = self._selected_category()
@@ -562,7 +802,6 @@ def main() -> None:
             self.search_entry.clear()
             self.category_picker.setCurrentIndex(0)
             self.imported_paths = []
-            self._display_videos([])
             self.refresh()
             self.status_label.setText("Ready.")
 
@@ -592,7 +831,47 @@ def main() -> None:
             self.results_summary.setText(
                 f"Results: {len(videos)} video{'' if len(videos) == 1 else 's'}"
             )
+            self.runtime_summary.setText("Combined runtime: calculating...")
+            paths = [path for path, _tags in videos]
+            self._run_task(
+                ReelTag.combined_video_runtime,
+                paths,
+                finished=lambda result: self._runtime_loaded(result, paths),
+                failed=lambda message: self.runtime_summary.setText(
+                    f"Combined runtime unavailable: {message}"
+                ),
+            )
+            if videos:
+                self.results_stack.setCurrentWidget(self.results)
+            else:
+                if self.library_video_count:
+                    self.empty_state_label.setText(
+                        "No videos match the current search or category."
+                    )
+                else:
+                    self.empty_state_label.setText(
+                        "Your library is empty.\nAdd videos to start organizing them."
+                    )
+                self.results_stack.setCurrentWidget(self.empty_state)
             self.on_selection_changed()
+
+        def _runtime_loaded(self, result: object, paths: list[str]) -> None:
+            current_paths = [
+                self.results.item(row, 0).data(QtCore.Qt.ItemDataRole.UserRole)
+                for row in range(self.results.rowCount())
+            ]
+            if current_paths != paths:
+                return
+            runtime = result
+            if runtime.measured == 0:
+                self.runtime_summary.setText("Combined runtime: unavailable")
+                return
+            summary = (
+                f"Combined runtime: {ReelTag.format_video_runtime(runtime.seconds)}"
+            )
+            if runtime.unavailable:
+                summary += f" ({runtime.unavailable} unavailable)"
+            self.runtime_summary.setText(summary)
 
         def _load_thumbnail(self, path: str) -> None:
             def complete(result: object) -> None:
@@ -668,17 +947,31 @@ def main() -> None:
             self.status_label.setText(
                 f"Adding {len(paths)} video(s). Hashing files may take a while..."
             )
-            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
+            stop = threading.Event()
+            progress = QtWidgets.QProgressDialog(
+                f"Validating and adding {len(paths)} video(s)...",
+                "Cancel",
+                0,
+                0,
+                self,
+            )
+            progress.setWindowTitle("Add videos")
+            progress.setWindowModality(QtCore.Qt.WindowModality.ApplicationModal)
+            progress.canceled.connect(stop.set)
+            progress.show()
             self._run_task(
                 ReelTag.register_videos,
                 self.db_path,
                 paths,
-                finished=self._videos_added,
-                failed=self._video_add_failed,
+                stop,
+                finished=lambda result: self._videos_added(result, progress),
+                failed=lambda message: self._video_add_failed(message, progress, stop),
             )
 
-        def _videos_added(self, result: object) -> None:
-            QtWidgets.QApplication.restoreOverrideCursor()
+        def _videos_added(
+            self, result: object, progress: QtWidgets.QProgressDialog
+        ) -> None:
+            progress.close()
             paths = list(result)
             self.imported_paths = paths
             self.search_entry.clear()
@@ -694,8 +987,16 @@ def main() -> None:
                     self.results.item(row, 3).setSelected(True)
             self.status_label.setText(f"Added and selected {len(paths)} video(s).")
 
-        def _video_add_failed(self, message: str) -> None:
-            QtWidgets.QApplication.restoreOverrideCursor()
+        def _video_add_failed(
+            self,
+            message: str,
+            progress: QtWidgets.QProgressDialog,
+            stop: threading.Event,
+        ) -> None:
+            progress.close()
+            if stop.is_set() or "cancelled" in message.casefold():
+                self.status_label.setText("Import cancelled; no files were added.")
+                return
             self._show_error("Could not add videos", message)
 
         def _entered_tags(self) -> list[str] | None:
@@ -960,27 +1261,41 @@ def main() -> None:
             menu.addAction("Remove from library", self.remove_selected_from_library)
             menu.exec(self.results.viewport().mapToGlobal(point))
 
+        def add_folder(self) -> None:
+            folder = QtWidgets.QFileDialog.getExistingDirectory(
+                self, "Choose a folder to add recursively"
+            )
+            if folder:
+                self._scan_folders_for_videos(
+                    [Path(folder)], "Add video folder", atomic=True
+                )
+
         def relink_videos(self) -> None:
             folder = QtWidgets.QFileDialog.getExistingDirectory(
                 self, "Choose a folder to scan"
             )
-            if not folder:
-                return
+            if folder:
+                self._scan_folders_for_videos([Path(folder)], "Relink videos")
+
+        def _scan_folders_for_videos(
+            self, folders: list[Path], title: str, atomic: bool = False
+        ) -> None:
             stop = threading.Event()
             progress = QtWidgets.QProgressDialog(
                 "Scanning for displaced videos...", "Cancel", 0, 0, self
             )
-            progress.setWindowTitle("Scanning for displaced videos")
+            progress.setWindowTitle(title)
             progress.setWindowModality(QtCore.Qt.WindowModality.ApplicationModal)
             progress.show()
             progress.canceled.connect(stop.set)
             self._run_task(
                 ReelTag.scan_folders_for_displaced_videos,
                 self.db_path,
-                [Path(folder)],
+                folders,
                 stop,
                 None,
                 [],
+                atomic,
                 finished=lambda result: self._relink_finished(result, progress, stop),
                 failed=lambda message: self._relink_failed(message, progress),
             )
@@ -1000,6 +1315,7 @@ def main() -> None:
                 f"{len(scan_result.errors)} error(s)."
             )
             self.status_label.setText(summary)
+            self.imported_paths = []
             self.refresh()
             if scan_result.errors:
                 self._show_info("Scan completed with errors", summary)
@@ -1013,6 +1329,8 @@ def main() -> None:
             self._show_error("Scan failed", message)
 
         def start_live_tag_bridge(self) -> None:
+            if self.bridge is not None:
+                return
             try:
                 bridge = ReelTag.LiveTagBridge()
                 bridge.tagged_callback = self._live_tagged
@@ -1023,17 +1341,28 @@ def main() -> None:
                 )
                 thread.start()
                 self.bridge = bridge
+                self.bridge_thread = thread
                 self.bridge_label.setText("Bridge ready")
             except OSError as error:
                 self.bridge_label.setText(f"Bridge offline: {error}")
+
+        def stop_live_tag_bridge(self) -> None:
+            if self.bridge is None:
+                return
+            self.bridge.shutdown()
+            self.bridge.server_close()
+            if self.bridge_thread is not None:
+                self.bridge_thread.join(timeout=5)
+            self.bridge = None
+            self.bridge_thread = None
+            self.bridge_label.setText("Bridge offline")
 
         def _live_tagged(self, _path: str) -> None:
             self.refresh_requested.emit()
 
         def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-            if self.bridge is not None:
-                self.bridge.shutdown()
-                self.bridge.server_close()
+            self.stop_live_tag_bridge()
+            self.task_pool.waitForDone()
             self.task_pool.clear()
             super().closeEvent(event)
 
@@ -1044,8 +1373,6 @@ def main() -> None:
         def _show_info(self, title: str, message: str) -> None:
             QtWidgets.QMessageBox.information(self, title, message)
 
-    ReelTag.initialize_database(ReelTag.DB_PATH)
-    ReelTag.rebase_portable_library(ReelTag.DB_PATH)
     application = QtWidgets.QApplication([])
     application.setDesktopFileName("reeltag")
     icon_path = Path(__file__).resolve().parent / "assets" / "ReelTag.png"
@@ -1053,6 +1380,12 @@ def main() -> None:
         application.setWindowIcon(QtGui.QIcon(str(icon_path)))
     application.setApplicationName("ReelTag")
     application.setOrganizationName("ReelTag")
+    try:
+        ReelTag.initialize_database(ReelTag.DB_PATH)
+        ReelTag.rebase_portable_library(ReelTag.DB_PATH)
+    except (OSError, sqlite3.Error, RuntimeError) as error:
+        if not _show_database_recovery(ReelTag.DB_PATH, error):
+            raise SystemExit(1) from error
     window = ReelTagWindow()
     window.show()
     QtCore.QTimer.singleShot(0, window.activateWindow)

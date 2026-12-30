@@ -197,6 +197,47 @@ class QtFrontendSmokeTests(unittest.TestCase):
             )
             self.assertTrue(database.is_file())
 
+    def test_z_database_startup_error_is_shown_after_qapplication_exists(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            db_path = Path(temporary_directory) / ".video-tags.sqlite3"
+            db_path.write_bytes(b"corrupt database")
+            script = """
+import os
+from pathlib import Path
+from unittest import mock
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from PySide6 import QtWidgets
+import reeltag_core as ReelTag
+import ReelTagQt
+db_path = Path(os.environ["REELTAG_TEST_DB"])
+states = []
+def close_dialog():
+    states.append(QtWidgets.QApplication.instance() is not None)
+    return int(QtWidgets.QMessageBox.StandardButton.Close)
+with (
+    mock.patch.object(ReelTag, "DB_PATH", db_path),
+    mock.patch.object(ReelTag, "DB_DIR", db_path.parent),
+    mock.patch.object(QtWidgets.QMessageBox, "exec", side_effect=close_dialog),
+):
+    try:
+        ReelTagQt.main()
+    except SystemExit as error:
+        assert error.code == 1
+assert states == [True]
+"""
+            environment = os.environ.copy()
+            environment["REELTAG_TEST_DB"] = str(db_path)
+            result = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_playback_and_relocated_controls_keep_their_actions(self) -> None:
         try:
             from PySide6 import QtCore, QtWidgets
@@ -218,7 +259,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 )
                 application.processEvents()
                 sidebar = window.findChild(QtWidgets.QFrame, "sidebar")
-                results_card = window.results.parentWidget()
+                results_card = window.results_stack.parentWidget()
                 self.assertIs(window.player_picker.parentWidget(), sidebar)
 
                 def button_in(parent: QtWidgets.QWidget, label: str):
@@ -243,6 +284,59 @@ class QtFrontendSmokeTests(unittest.TestCase):
                     )
                     + 35,
                 )
+
+                existing_video = db_path.parent / "existing.mp4"
+                existing_video.write_bytes(b"existing")
+                ReelTag.add_video_tags(db_path, str(existing_video), ["favorite"])
+                window.refresh()
+                self.assertEqual(window.results.rowCount(), 1)
+                self.assertIs(window.results_stack.currentWidget(), window.results)
+                self.assertIn("favorite", window.tag_model.stringList())
+                window.tag_entry.setText("location, fav")
+                self.assertEqual(
+                    window.tag_completer.pathFromIndex(
+                        window.tag_model.index(
+                            window.tag_model.stringList().index("favorite")
+                        )
+                    ),
+                    "location, favorite",
+                )
+                add_folder = next(
+                    button
+                    for button in window.findChildren(QtWidgets.QPushButton)
+                    if button.text() == "Add folder"
+                )
+                scans = []
+                with (
+                    mock.patch.object(
+                        window,
+                        "_scan_folders_for_videos",
+                        side_effect=lambda folders, title, atomic: scans.append(
+                            (folders, title, atomic)
+                        ),
+                    ),
+                    mock.patch.object(
+                        QtWidgets.QFileDialog,
+                        "getExistingDirectory",
+                        return_value=str(db_path.parent),
+                    ),
+                ):
+                    add_folder.click()
+                self.assertEqual(scans, [([db_path.parent], "Add video folder", True)])
+                ReelTag.remove_videos_from_library(db_path, [str(existing_video)])
+                window.refresh()
+                self.assertIs(window.results_stack.currentWidget(), window.empty_state)
+                self.assertIn("library is empty", window.empty_state_label.text())
+                empty_add = next(
+                    button
+                    for button in window.empty_state.findChildren(QtWidgets.QPushButton)
+                    if button.accessibleName() == "Add videos to library"
+                )
+                with mock.patch.object(
+                    QtWidgets.QFileDialog, "getOpenFileNames", return_value=([], "")
+                ) as choose_files:
+                    empty_add.click()
+                choose_files.assert_called_once()
 
                 window._display_videos([(path, "") for path in videos])
                 selection_model = window.results.selectionModel()
@@ -290,6 +384,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 ) as confirm:
                     button_in(results_card, "Remove from library").click()
                 confirm.assert_called_once()
+                window.task_pool.waitForDone()
                 window.close()
                 return 0
 
@@ -298,6 +393,11 @@ class QtFrontendSmokeTests(unittest.TestCase):
                 mock.patch.object(ReelTag, "DB_DIR", db_path.parent),
                 mock.patch.object(
                     ReelTag, "LiveTagBridge", side_effect=OSError("offline")
+                ),
+                mock.patch.object(
+                    ReelTag,
+                    "generate_video_thumbnail",
+                    side_effect=FileNotFoundError("preview unavailable"),
                 ),
                 mock.patch.object(QtWidgets.QApplication, "exec", run_test),
                 mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
