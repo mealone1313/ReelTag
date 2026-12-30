@@ -1,6 +1,7 @@
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -89,3 +90,18 @@ class CombinedRuntimeTests(unittest.TestCase):
 
         self.assertEqual(result, ReelTag.CombinedRuntime(190.0, 2, 1))
         self.assertEqual(ReelTag.format_video_runtime(result.seconds), "3:10")
+
+    def test_combined_runtime_stops_probing_when_cancelled(self) -> None:
+        stop = threading.Event()
+
+        def duration(_path: str) -> float:
+            stop.set()
+            return 10.0
+
+        with mock.patch.object(
+            ReelTag, "probe_video_duration", side_effect=duration
+        ) as probe:
+            result = ReelTag.combined_video_runtime(["one.mp4", "two.mp4"], stop)
+
+        probe.assert_called_once_with("one.mp4")
+        self.assertEqual(result, ReelTag.CombinedRuntime(10.0, 1, 0))

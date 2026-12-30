@@ -272,9 +272,9 @@ maintain their own caches.
 Use **Data & about** to see the application version and exact database path,
 create a backup, restore a `.sqlite3` backup, or open the data folder. Backups
 are saved under `backups/` next to the database. ReelTag creates a pre-migration
-backup before schema changes. A restore first preserves the current database
-and keeps the saved database as the selected library only after its integrity
-check succeeds.
+backup before schema changes. A restore checks the backup's integrity and
+schema and migrates a temporary copy first; only if that succeeds is the current
+database preserved and replaced.
 
 If ReelTag cannot open or validate the database, startup reports the path and
 offers three explicit recovery choices: open the data folder, restore a backup,

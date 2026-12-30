@@ -155,7 +155,93 @@ class DatabaseRecoveryTests(unittest.TestCase):
             self.assertEqual(len(preserved), 1)
 
 
+    def test_preserving_database_keeps_rollback_journal_with_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            db = Path(temporary_directory) / "tags.sqlite3"
+            db.write_bytes(b"database")
+            journal = Path(f"{db}-journal")
+            journal.write_bytes(b"journal")
+
+            preserved = ReelTag.preserve_database_files(db, "crashed")
+
+            self.assertFalse(journal.exists())
+            self.assertEqual(Path(f"{preserved}-journal").read_bytes(), b"journal")
+
+    def test_incompatible_backup_leaves_current_library_selected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            ReelTag.initialize_database(db)
+            original = db.read_bytes()
+            backup = root / "other.sqlite3"
+            for schema in (
+                "CREATE TABLE notes (body TEXT)",
+                "CREATE TABLE videos (title TEXT)",
+                "CREATE TABLE videos (path TEXT PRIMARY KEY);"
+                "CREATE TABLE video_tags (name TEXT)",
+            ):
+                with self.subTest(schema=schema):
+                    backup.unlink(missing_ok=True)
+                    with closing(sqlite3.connect(backup)) as connection:
+                        connection.executescript(schema)
+
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        ReelTag.restore_database_backup(db, backup)
+
+                    self.assertEqual(db.read_bytes(), original)
+                    self.assertEqual(list(root.glob("tags.sqlite3.*")), [])
+
+
 class VideoTagEditingTests(unittest.TestCase):
+    def test_cancellation_during_registration_rolls_back_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            videos = [root / "first.mp4", root / "second.mp4"]
+            for video in videos:
+                video.write_bytes(video.name.encode())
+            ReelTag.initialize_database(db)
+            original_register = ReelTag._register_prepared_video
+
+            for cancel_on in (1, 2):
+                with self.subTest(cancel_on=cancel_on):
+                    stop = threading.Event()
+                    calls = []
+
+                    def register_then_cancel(*args: object) -> str:
+                        calls.append(args)
+                        registered = original_register(*args)
+                        if len(calls) == cancel_on:
+                            stop.set()
+                        return registered
+
+                    with mock.patch.object(
+                        ReelTag,
+                        "_register_prepared_video",
+                        side_effect=register_then_cancel,
+                    ):
+                        with self.assertRaises(ReelTag.ImportCancelled):
+                            ReelTag.register_videos(db, list(map(str, videos)), stop)
+
+                    self.assertEqual(ReelTag.get_library_video_count(db), 0)
+
+    def test_tagging_overwritten_known_video_refreshes_its_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            video = root / "video.mp4"
+            video.write_bytes(b"before")
+            ReelTag.initialize_database(db)
+            ReelTag.add_video_tags(db, str(video), ["old"])
+            video.write_bytes(b"after")
+
+            ReelTag.add_video_tags(db, str(video), ["new"])
+
+            with closing(sqlite3.connect(db)) as connection:
+                hashes = connection.execute("SELECT file_hash FROM videos").fetchall()
+            self.assertEqual(hashes, [(ReelTag.hash_video_file(str(video)),)])
+            self.assertEqual(ReelTag.get_video_tags(db, str(video)), ["new", "old"])
+
     def test_batch_import_is_atomic_when_a_file_is_invalid(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

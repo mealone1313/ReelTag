@@ -221,11 +221,26 @@ def preserve_database_files(db_path: Path, reason: str) -> Path | None:
         )
         counter += 1
     db_path.replace(preserved)
-    for suffix in ("-wal", "-shm"):
+    for suffix in ("-journal", "-wal", "-shm"):
         sidecar = Path(f"{db_path}{suffix}")
         if sidecar.is_file():
             sidecar.replace(Path(f"{preserved}{suffix}"))
     return preserved
+
+
+def _validate_backup_schema(db_path: Path, migrated: bool = False) -> None:
+    required = {"videos": {"path"}}
+    if migrated:
+        required = {"videos": {"path", "file_hash"}, "video_tags": {"video_path", "tag"}}
+    with closing(connect_database(db_path)) as connection:
+        for table, required_columns in required.items():
+            columns = {
+                row[1] for row in connection.execute(f"PRAGMA table_info({table})")
+            }
+            if not required_columns <= columns:
+                raise sqlite3.DatabaseError(
+                    f"Backup is not a compatible ReelTag library: {table} table"
+                )
 
 
 def restore_database_backup(db_path: Path, backup_path: Path) -> None:
@@ -243,9 +258,11 @@ def restore_database_backup(db_path: Path, backup_path: Path) -> None:
             _database_quick_check(source)
             source.backup(target)
             _database_quick_check(target)
+        _validate_backup_schema(temporary)
+        _migrate_database(temporary)
+        _validate_backup_schema(temporary, migrated=True)
         preserve_database_files(db_path, "pre-restore")
         temporary.replace(db_path)
-        initialize_database(db_path)
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
@@ -332,6 +349,10 @@ def initialize_database(db_path: Path = DB_PATH) -> None:
             )
         if needs_schema_update or needs_data_backfill:
             create_database_backup(db_path, "pre-schema")
+    _migrate_database(db_path)
+
+
+def _migrate_database(db_path: Path) -> None:
     with closing(connect_database(db_path)) as connection:
         try:
             connection.execute("BEGIN IMMEDIATE")
@@ -545,10 +566,16 @@ def register_videos(
     if stop is not None and stop.is_set():
         raise ImportCancelled("Video import cancelled; no files were added.")
     with closing(connect_database(db_path)) as connection, connection:
-        return [
-            _register_prepared_video(connection, resolved_path, file_hash)
-            for resolved_path, file_hash in prepared
-        ]
+        registered = []
+        for resolved_path, file_hash in prepared:
+            if stop is not None and stop.is_set():
+                raise ImportCancelled("Video import cancelled; no files were added.")
+            registered.append(
+                _register_prepared_video(connection, resolved_path, file_hash)
+            )
+        if stop is not None and stop.is_set():
+            raise ImportCancelled("Video import cancelled; no files were added.")
+        return registered
 
 
 @dataclass
@@ -577,7 +604,7 @@ def relink_selected_videos(
 ) -> RelinkResult:
     result = RelinkResult()
     seen: set[str] = set()
-    atomic_connection = connect_database(db_path) if atomic else None
+    prepared: list[tuple[str, Path, str]] = []
 
     def apply_candidate(
         connection: sqlite3.Connection, path: Path, file_hash: str
@@ -632,61 +659,68 @@ def relink_selected_videos(
         )
         result.relinked[old_path] = str(path)
 
-    try:
-        if atomic_connection is not None:
-            atomic_connection.execute("BEGIN IMMEDIATE")
-        for selected_path in video_paths:
+    def apply_in_transaction(path: Path, file_hash: str) -> None:
+        with closing(connect_database(db_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            apply_candidate(connection, path, file_hash)
+
+    for selected_path in video_paths:
+        if stop.is_set():
+            break
+        if selected_path in seen:
+            continue
+        seen.add(selected_path)
+        try:
+            path = Path(selected_path).expanduser().resolve()
+            before = path.stat()
+            file_hash = (
+                hash_video_file(str(path), stop)
+                if atomic
+                else hash_video_file(str(path))
+            )
+            after = path.stat()
+            if (
+                before.st_dev,
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+            ) != (
+                after.st_dev,
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
+            ):
+                raise RuntimeError("The file changed while it was being scanned.")
             if stop.is_set():
                 break
-            if selected_path in seen:
-                continue
-            seen.add(selected_path)
-            try:
-                path = Path(selected_path).expanduser().resolve()
-                before = path.stat()
-                file_hash = (
-                    hash_video_file(str(path), stop)
-                    if atomic
-                    else hash_video_file(str(path))
-                )
-                after = path.stat()
-                if (
-                    before.st_dev,
-                    before.st_ino,
-                    before.st_size,
-                    before.st_mtime_ns,
-                ) != (
-                    after.st_dev,
-                    after.st_ino,
-                    after.st_size,
-                    after.st_mtime_ns,
-                ):
-                    raise RuntimeError("The file changed while it was being scanned.")
+            if atomic:
+                prepared.append((selected_path, path, file_hash))
+            else:
+                apply_in_transaction(path, file_hash)
+        except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+            result.errors.append(f"{selected_path}: {error}")
+            if atomic:
+                break
+    if not atomic:
+        return result
+
+    # Hashing is finished, so the single-writer lock is held only while applying.
+    if not stop.is_set() and not result.errors:
+        with closing(connect_database(db_path)) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            for selected_path, path, file_hash in prepared:
                 if stop.is_set():
                     break
-                if atomic_connection is not None:
-                    apply_candidate(atomic_connection, path, file_hash)
-                else:
-                    with (
-                        closing(connect_database(db_path)) as connection,
-                        connection,
-                    ):
-                        connection.execute("BEGIN IMMEDIATE")
-                        apply_candidate(connection, path, file_hash)
-            except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
-                result.errors.append(f"{selected_path}: {error}")
-                if atomic_connection is not None:
+                try:
+                    apply_candidate(connection, path, file_hash)
+                except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+                    result.errors.append(f"{selected_path}: {error}")
                     break
-        if atomic_connection is not None:
-            if stop.is_set() or result.errors:
-                atomic_connection.rollback()
-                result = RelinkResult(errors=result.errors)
-            else:
-                atomic_connection.commit()
-    finally:
-        if atomic_connection is not None:
-            atomic_connection.close()
-    return result
+            if not stop.is_set() and not result.errors:
+                connection.commit()
+                return result
+            connection.rollback()
+    return RelinkResult(errors=result.errors)
 
 
 def scan_folder_for_displaced_videos(
@@ -899,11 +933,15 @@ class CombinedRuntime:
     unavailable: int
 
 
-def combined_video_runtime(video_paths: list[str]) -> CombinedRuntime:
+def combined_video_runtime(
+    video_paths: list[str], stop: threading.Event | None = None
+) -> CombinedRuntime:
     total = 0.0
     measured = 0
     unavailable = 0
     for path in dict.fromkeys(video_paths):
+        if stop is not None and stop.is_set():
+            break
         try:
             total += probe_video_duration(path)
             measured += 1
@@ -930,7 +968,9 @@ def add_tags_to_videos(db_path: Path, video_paths: list[str], tags: list[str]) -
             )
         }
     prepared = [
-        _prepare_video(path) for path in normalized_paths if path not in known_paths
+        _prepare_video(path)
+        for path in normalized_paths
+        if path not in known_paths or Path(path).is_file()
     ]
     with closing(connect_database(db_path)) as connection, connection:
         for path, file_hash in prepared:

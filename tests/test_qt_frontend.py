@@ -3,6 +3,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -198,6 +199,11 @@ class QtFrontendSmokeTests(unittest.TestCase):
             self.assertTrue(database.is_file())
 
     def test_z_database_startup_error_is_shown_after_qapplication_exists(self) -> None:
+        try:
+            from PySide6 import QtCore  # noqa: F401
+        except ImportError as error:
+            self.skipTest(f"PySide6 unavailable: {error}")
+
         project = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temporary_directory:
             db_path = Path(temporary_directory) / ".video-tags.sqlite3"
@@ -212,19 +218,32 @@ import reeltag_core as ReelTag
 import ReelTagQt
 db_path = Path(os.environ["REELTAG_TEST_DB"])
 states = []
-def close_dialog():
+details = []
+def close_dialog(dialog):
     states.append(QtWidgets.QApplication.instance() is not None)
-    return int(QtWidgets.QMessageBox.StandardButton.Close)
+    label = "Open data folder" if len(states) == 1 else "Close"
+    button = next(
+        button for button in dialog.buttons()
+        if button.text().replace("&", "") == label
+    )
+    button.click()
+    return 0
 with (
     mock.patch.object(ReelTag, "DB_PATH", db_path),
     mock.patch.object(ReelTag, "DB_DIR", db_path.parent),
-    mock.patch.object(QtWidgets.QMessageBox, "exec", side_effect=close_dialog),
+    mock.patch.object(QtWidgets.QMessageBox, "exec", close_dialog),
+    mock.patch.object(
+        QtWidgets.QMessageBox, "setDetailedText",
+        lambda dialog, text: details.append(text),
+    ),
+    mock.patch.object(Path, "mkdir", side_effect=PermissionError("denied folder")),
 ):
     try:
         ReelTagQt.main()
     except SystemExit as error:
         assert error.code == 1
-assert states == [True]
+assert states == [True, True]
+assert details[-1] == "denied folder", details
 """
             environment = os.environ.copy()
             environment["REELTAG_TEST_DB"] = str(db_path)
@@ -385,7 +404,32 @@ assert states == [True]
                     button_in(results_card, "Remove from library").click()
                 confirm.assert_called_once()
                 window.task_pool.waitForDone()
-                window.close()
+
+                stop = threading.Event()
+                progress = QtWidgets.QProgressDialog("Adding", "Cancel", 0, 0, window)
+                progress.canceled.connect(stop.set)
+                progress.show()
+                with mock.patch.object(window, "_show_error") as show_error:
+                    window._video_add_failed("unreadable file", progress, stop)
+                show_error.assert_called_once_with(
+                    "Could not add videos", "unreadable file"
+                )
+
+                stop = threading.Event()
+                progress = QtWidgets.QProgressDialog("Scan", "Cancel", 0, 0, window)
+                progress.canceled.connect(stop.set)
+                progress.show()
+                with mock.patch.object(window, "_show_info") as show_info:
+                    window._relink_finished(ReelTag.RelinkResult(), progress, stop)
+                self.assertEqual(show_info.call_args.args[0], "Scan complete")
+                self.assertTrue(show_info.call_args.args[1].startswith("Scan complete:"))
+                window.task_pool.waitForDone()
+
+                queued = mock.Mock()
+                with mock.patch.object(window.task_pool, "clear") as clear:
+                    clear.side_effect = lambda: queued(window._closing.is_set())
+                    window.close()
+                queued.assert_called_once_with(True)
                 return 0
 
             with (

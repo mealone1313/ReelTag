@@ -123,7 +123,10 @@ def main() -> None:
             dialog.exec()
             clicked = dialog.clickedButton()
             if clicked is open_button:
-                _open_data_directory(db_path)
+                try:
+                    _open_data_directory(db_path)
+                except OSError as open_error:
+                    error = open_error
                 continue
             if clicked is restore_button:
                 backup = _choose_database_backup(db_path, parent)
@@ -191,6 +194,7 @@ def main() -> None:
             self.task_pool = QtCore.QThreadPool.globalInstance()
             self.dark_mode = False
             self.tasks: list[BackgroundTask] = []
+            self._closing = threading.Event()
             self.refresh_requested.connect(self.refresh)
             self._build_ui()
             self._apply_theme()
@@ -836,6 +840,7 @@ def main() -> None:
             self._run_task(
                 ReelTag.combined_video_runtime,
                 paths,
+                self._closing,
                 finished=lambda result: self._runtime_loaded(result, paths),
                 failed=lambda message: self.runtime_summary.setText(
                     f"Combined runtime unavailable: {message}"
@@ -993,8 +998,9 @@ def main() -> None:
             progress: QtWidgets.QProgressDialog,
             stop: threading.Event,
         ) -> None:
+            cancelled = stop.is_set()
             progress.close()
-            if stop.is_set() or "cancelled" in message.casefold():
+            if cancelled:
                 self.status_label.setText("Import cancelled; no files were added.")
                 return
             self._show_error("Could not add videos", message)
@@ -1306,10 +1312,11 @@ def main() -> None:
             progress: QtWidgets.QProgressDialog,
             stop: threading.Event,
         ) -> None:
+            cancelled = stop.is_set()
             progress.close()
             scan_result = result
             summary = (
-                f"{'Scan cancelled' if stop.is_set() else 'Scan complete'}: "
+                f"{'Scan cancelled' if cancelled else 'Scan complete'}: "
                 f"{len(scan_result.relinked)} relinked, "
                 f"{len(scan_result.added)} added, {scan_result.skipped} skipped, "
                 f"{len(scan_result.errors)} error(s)."
@@ -1362,8 +1369,9 @@ def main() -> None:
 
         def closeEvent(self, event: QtGui.QCloseEvent) -> None:
             self.stop_live_tag_bridge()
-            self.task_pool.waitForDone()
+            self._closing.set()
             self.task_pool.clear()
+            self.task_pool.waitForDone()
             super().closeEvent(event)
 
         def _show_error(self, title: str, message: str) -> None:
