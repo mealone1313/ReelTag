@@ -1095,6 +1095,8 @@ def get_video_category(video_path: str) -> str:
 
 
 class LiveTagRequestHandler(socketserver.StreamRequestHandler):
+    timeout = 5
+
     def handle(self) -> None:
         try:
             request = self.rfile.readline(1_048_577)
@@ -1138,7 +1140,8 @@ class LiveTagRequestHandler(socketserver.StreamRequestHandler):
 
 class LiveTagBridge(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
-    daemon_threads = True
+    daemon_threads = False
+    block_on_close = True
 
     def __init__(self) -> None:
         super().__init__((TAG_BRIDGE_HOST, TAG_BRIDGE_PORT), LiveTagRequestHandler)
