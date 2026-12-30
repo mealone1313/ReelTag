@@ -228,19 +228,36 @@ def preserve_database_files(db_path: Path, reason: str) -> Path | None:
     return preserved
 
 
-def _validate_backup_schema(db_path: Path, migrated: bool = False) -> None:
-    required = {"videos": {"path"}}
-    if migrated:
-        required = {"videos": {"path", "file_hash"}, "video_tags": {"video_path", "tag"}}
-    with closing(connect_database(db_path)) as connection:
-        for table, required_columns in required.items():
-            columns = {
-                row[1] for row in connection.execute(f"PRAGMA table_info({table})")
+def _validate_reeltag_database(db_path: Path) -> None:
+    with closing(sqlite3.connect(db_path)) as connection:
+        _database_quick_check(connection)
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if not {"videos", "video_tags"} <= tables:
+            raise sqlite3.DatabaseError(
+                "Selected backup is not a ReelTag library database."
+            )
+        video_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(videos)")
+        }
+        tag_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(video_tags)")
+        }
+        if (
+            "path" not in video_columns
+            or not {
+                "video_path",
+                "tag",
             }
-            if not required_columns <= columns:
-                raise sqlite3.DatabaseError(
-                    f"Backup is not a compatible ReelTag library: {table} table"
-                )
+            <= tag_columns
+        ):
+            raise sqlite3.DatabaseError(
+                "Selected backup uses an incompatible ReelTag schema."
+            )
 
 
 def restore_database_backup(db_path: Path, backup_path: Path) -> None:
@@ -251,6 +268,7 @@ def restore_database_backup(db_path: Path, backup_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = db_path.with_name(f"{db_path.name}.restore-tmp")
     try:
+        temporary.unlink(missing_ok=True)
         with (
             closing(sqlite3.connect(backup_path)) as source,
             closing(sqlite3.connect(temporary)) as target,
@@ -258,9 +276,9 @@ def restore_database_backup(db_path: Path, backup_path: Path) -> None:
             _database_quick_check(source)
             source.backup(target)
             _database_quick_check(target)
-        _validate_backup_schema(temporary)
+        _validate_reeltag_database(temporary)
         _migrate_database(temporary)
-        _validate_backup_schema(temporary, migrated=True)
+        _validate_reeltag_database(temporary)
         preserve_database_files(db_path, "pre-restore")
         temporary.replace(db_path)
     except Exception:
@@ -317,7 +335,9 @@ def connect_database(db_path: Path = DB_PATH) -> sqlite3.Connection:
     return connection
 
 
-def initialize_database(db_path: Path = DB_PATH) -> None:
+def initialize_database(
+    db_path: Path = DB_PATH, backup_before_schema: bool = True
+) -> None:
     if db_path == DB_PATH:
         DB_DIR.mkdir(parents=True, exist_ok=True)
     else:
@@ -347,7 +367,7 @@ def initialize_database(db_path: Path = DB_PATH) -> None:
             needs_schema_update = not {"videos", "video_tags"} <= tables or (
                 "file_hash" not in columns
             )
-        if needs_schema_update or needs_data_backfill:
+        if backup_before_schema and (needs_schema_update or needs_data_backfill):
             create_database_backup(db_path, "pre-schema")
     _migrate_database(db_path)
 
@@ -604,7 +624,6 @@ def relink_selected_videos(
 ) -> RelinkResult:
     result = RelinkResult()
     seen: set[str] = set()
-    prepared: list[tuple[str, Path, str]] = []
 
     def apply_candidate(
         connection: sqlite3.Connection, path: Path, file_hash: str
@@ -659,10 +678,58 @@ def relink_selected_videos(
         )
         result.relinked[old_path] = str(path)
 
-    def apply_in_transaction(path: Path, file_hash: str) -> None:
-        with closing(connect_database(db_path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
-            apply_candidate(connection, path, file_hash)
+    def prepare_candidate(selected_path: str) -> tuple[Path, str]:
+        path = Path(selected_path).expanduser().resolve()
+        before = path.stat()
+        file_hash = (
+            hash_video_file(str(path), stop) if atomic else hash_video_file(str(path))
+        )
+        after = path.stat()
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+        ):
+            raise RuntimeError("The file changed while it was being scanned.")
+        return path, file_hash
+
+    if atomic:
+        prepared = []
+        for selected_path in video_paths:
+            if stop.is_set():
+                break
+            if selected_path in seen:
+                continue
+            seen.add(selected_path)
+            try:
+                prepared.append((selected_path, *prepare_candidate(selected_path)))
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+                result.errors.append(f"{selected_path}: {error}")
+                break
+        if stop.is_set() or result.errors:
+            return RelinkResult(errors=result.errors)
+        if not prepared:
+            return result
+        with closing(connect_database(db_path)) as connection:
+            try:
+                selected_path = str(db_path)
+                connection.execute("BEGIN IMMEDIATE")
+                for selected_path, path, file_hash in prepared:
+                    if stop.is_set():
+                        raise ImportCancelled(
+                            "Folder import cancelled; no files were added."
+                        )
+                    apply_candidate(connection, path, file_hash)
+                if stop.is_set():
+                    raise ImportCancelled(
+                        "Folder import cancelled; no files were added."
+                    )
+                connection.commit()
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+                connection.rollback()
+                return RelinkResult(errors=[f"{selected_path}: {error}"])
+        return result
 
     for selected_path in video_paths:
         if stop.is_set():
@@ -671,56 +738,15 @@ def relink_selected_videos(
             continue
         seen.add(selected_path)
         try:
-            path = Path(selected_path).expanduser().resolve()
-            before = path.stat()
-            file_hash = (
-                hash_video_file(str(path), stop)
-                if atomic
-                else hash_video_file(str(path))
-            )
-            after = path.stat()
-            if (
-                before.st_dev,
-                before.st_ino,
-                before.st_size,
-                before.st_mtime_ns,
-            ) != (
-                after.st_dev,
-                after.st_ino,
-                after.st_size,
-                after.st_mtime_ns,
-            ):
-                raise RuntimeError("The file changed while it was being scanned.")
+            path, file_hash = prepare_candidate(selected_path)
             if stop.is_set():
                 break
-            if atomic:
-                prepared.append((selected_path, path, file_hash))
-            else:
-                apply_in_transaction(path, file_hash)
+            with closing(connect_database(db_path)) as connection, connection:
+                connection.execute("BEGIN IMMEDIATE")
+                apply_candidate(connection, path, file_hash)
         except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
             result.errors.append(f"{selected_path}: {error}")
-            if atomic:
-                break
-    if not atomic:
-        return result
-
-    # Hashing is finished, so the single-writer lock is held only while applying.
-    if not stop.is_set() and not result.errors:
-        with closing(connect_database(db_path)) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            for selected_path, path, file_hash in prepared:
-                if stop.is_set():
-                    break
-                try:
-                    apply_candidate(connection, path, file_hash)
-                except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
-                    result.errors.append(f"{selected_path}: {error}")
-                    break
-            if not stop.is_set() and not result.errors:
-                connection.commit()
-                return result
-            connection.rollback()
-    return RelinkResult(errors=result.errors)
+    return result
 
 
 def scan_folder_for_displaced_videos(
@@ -941,7 +967,7 @@ def combined_video_runtime(
     unavailable = 0
     for path in dict.fromkeys(video_paths):
         if stop is not None and stop.is_set():
-            break
+            raise ImportCancelled("Runtime calculation cancelled.")
         try:
             total += probe_video_duration(path)
             measured += 1

@@ -101,7 +101,15 @@ class CombinedRuntimeTests(unittest.TestCase):
         with mock.patch.object(
             ReelTag, "probe_video_duration", side_effect=duration
         ) as probe:
-            result = ReelTag.combined_video_runtime(["one.mp4", "two.mp4"], stop)
+            with self.assertRaises(ReelTag.ImportCancelled):
+                ReelTag.combined_video_runtime(["one.mp4", "two.mp4"], stop)
 
         probe.assert_called_once_with("one.mp4")
-        self.assertEqual(result, ReelTag.CombinedRuntime(10.0, 1, 0))
+
+    def test_combined_runtime_honors_cancellation(self) -> None:
+        stop = threading.Event()
+        stop.set()
+        with mock.patch.object(ReelTag, "probe_video_duration") as probe:
+            with self.assertRaises(ReelTag.ImportCancelled):
+                ReelTag.combined_video_runtime(["video.mp4"], stop)
+        probe.assert_not_called()

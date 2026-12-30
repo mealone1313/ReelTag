@@ -200,7 +200,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
 
     def test_z_database_startup_error_is_shown_after_qapplication_exists(self) -> None:
         try:
-            from PySide6 import QtCore  # noqa: F401
+            from PySide6 import QtWidgets  # noqa: F401
         except ImportError as error:
             self.skipTest(f"PySide6 unavailable: {error}")
 
@@ -376,6 +376,15 @@ assert details[-1] == "denied folder", details
                 window._show_error = lambda title, message: errors.append(message)
                 button_in(sidebar, "Add to playlist").click()
                 self.assertIn("supported for VLC", errors[0])
+                import_stop = threading.Event()
+                import_progress = mock.Mock()
+                import_progress.close.side_effect = import_stop.set
+                window._video_add_failed(
+                    "selected file could not be read",
+                    import_progress,
+                    import_stop,
+                )
+                self.assertIn("selected file could not be read", errors)
 
                 with mock.patch.object(
                     QtWidgets.QFileDialog, "getOpenFileName", return_value=("", "")
@@ -422,7 +431,9 @@ assert details[-1] == "denied folder", details
                 with mock.patch.object(window, "_show_info") as show_info:
                     window._relink_finished(ReelTag.RelinkResult(), progress, stop)
                 self.assertEqual(show_info.call_args.args[0], "Scan complete")
-                self.assertTrue(show_info.call_args.args[1].startswith("Scan complete:"))
+                self.assertTrue(
+                    show_info.call_args.args[1].startswith("Scan complete:")
+                )
                 window.task_pool.waitForDone()
 
                 queued = mock.Mock()

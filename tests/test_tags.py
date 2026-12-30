@@ -123,11 +123,17 @@ class DatabaseRecoveryTests(unittest.TestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 ReelTag.initialize_database(db)
             self.assertEqual(db.read_bytes(), original)
+            journal = Path(f"{db}-journal")
+            journal.write_bytes(b"hot journal")
 
             preserved = ReelTag.reset_database_preserving_original(db)
 
             self.assertIsNotNone(preserved)
             self.assertEqual(preserved.read_bytes(), original)
+            self.assertEqual(
+                Path(f"{preserved}-journal").read_bytes(),
+                b"hot journal",
+            )
             self.assertTrue(db.is_file())
             self.assertEqual(ReelTag.get_library_video_count(db), 0)
 
@@ -154,6 +160,26 @@ class DatabaseRecoveryTests(unittest.TestCase):
             ]
             self.assertEqual(len(preserved), 1)
 
+    def test_incompatible_restore_does_not_replace_working_database(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            video = root / "video.mp4"
+            video.write_bytes(b"video")
+            ReelTag.initialize_database(db)
+            ReelTag.add_video_tags(db, str(video), ["keep"])
+            unrelated = root / "unrelated.sqlite3"
+            with closing(sqlite3.connect(unrelated)) as connection, connection:
+                connection.execute("CREATE TABLE example (value TEXT)")
+                connection.execute("INSERT INTO example VALUES ('not ReelTag')")
+
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "not a ReelTag library"):
+                ReelTag.restore_database_backup(db, unrelated)
+
+            self.assertEqual(ReelTag.get_video_tags(db, str(video)), ["keep"])
+            self.assertFalse(
+                any(".pre-restore" in path.name for path in root.iterdir())
+            )
 
     def test_preserving_database_keeps_rollback_journal_with_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -282,6 +308,36 @@ class VideoTagEditingTests(unittest.TestCase):
 
             self.assertEqual(ReelTag.get_library_video_count(db), 0)
 
+    def test_batch_import_cancellation_during_transaction_rolls_back(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            videos = [root / "first.mp4", root / "second.mp4"]
+            for index, video in enumerate(videos):
+                video.write_bytes(f"video {index}".encode())
+            ReelTag.initialize_database(db)
+            stop = threading.Event()
+            original_register = ReelTag._register_prepared_video
+            calls = 0
+
+            def cancel_after_first(connection, path, file_hash):
+                nonlocal calls
+                calls += 1
+                result = original_register(connection, path, file_hash)
+                if calls == 1:
+                    stop.set()
+                return result
+
+            with mock.patch.object(
+                ReelTag,
+                "_register_prepared_video",
+                side_effect=cancel_after_first,
+            ):
+                with self.assertRaises(ReelTag.ImportCancelled):
+                    ReelTag.register_videos(db, [str(video) for video in videos], stop)
+
+            self.assertEqual(ReelTag.get_library_video_count(db), 0)
+
     def test_known_missing_video_can_be_tagged_without_hashing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -300,6 +356,24 @@ class VideoTagEditingTests(unittest.TestCase):
                 ReelTag.add_video_tags(db, str(video), ["new"])
 
             self.assertEqual(ReelTag.get_video_tags(db, str(video)), ["new", "old"])
+
+    def test_tagging_readable_registered_video_refreshes_changed_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            video = root / "video.mp4"
+            video.write_bytes(b"before")
+            ReelTag.initialize_database(db)
+            ReelTag.add_video_tags(db, str(video), ["old"])
+            video.write_bytes(b"after")
+
+            ReelTag.add_video_tags(db, str(video), ["new"])
+
+            with closing(ReelTag.connect_database(db)) as connection:
+                stored_hash = connection.execute(
+                    "SELECT file_hash FROM videos WHERE path = ?", (str(video),)
+                ).fetchone()[0]
+            self.assertEqual(stored_hash, ReelTag.hash_video_file(str(video)))
 
     def test_mov_tags_are_searchable_without_modifying_video_or_copying_content(
         self,

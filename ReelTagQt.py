@@ -41,9 +41,14 @@ def main() -> None:
             self.args = args
             self.signals = TaskSignals()
             self.setAutoDelete(False)
+            self.started = threading.Event()
+            self.done = threading.Event()
+            self.cancel_event: threading.Event | None = None
+            self.database_access = False
 
         @QtCore.Slot()
         def run(self) -> None:
+            self.started.set()
             try:
                 result = self.operation(*self.args)
             except (
@@ -54,8 +59,10 @@ def main() -> None:
                 subprocess.SubprocessError,
             ) as error:
                 self.signals.failed.emit(str(error))
-                return
-            self.signals.finished.emit(result)
+            else:
+                self.signals.finished.emit(result)
+            finally:
+                self.done.set()
 
     class TagCompleter(QtWidgets.QCompleter):
         def __init__(
@@ -125,7 +132,7 @@ def main() -> None:
             if clicked is open_button:
                 try:
                     _open_data_directory(db_path)
-                except OSError as open_error:
+                except (OSError, RuntimeError) as open_error:
                     error = open_error
                 continue
             if clicked is restore_button:
@@ -195,6 +202,7 @@ def main() -> None:
             self.dark_mode = False
             self.tasks: list[BackgroundTask] = []
             self._closing = threading.Event()
+            self.runtime_stop = threading.Event()
             self.refresh_requested.connect(self.refresh)
             self._build_ui()
             self._apply_theme()
@@ -664,7 +672,16 @@ def main() -> None:
 
         def _quiesce_database_access(self) -> None:
             self.stop_live_tag_bridge()
-            self.task_pool.waitForDone()
+            self.task_pool.clear()
+            database_tasks = [task for task in self.tasks if task.database_access]
+            for task in self.tasks:
+                if task.cancel_event is not None:
+                    task.cancel_event.set()
+            for task in database_tasks:
+                if task.started.is_set():
+                    task.done.wait()
+                else:
+                    self._task_finished(task)
 
         def show_data_and_about(self) -> None:
             try:
@@ -726,15 +743,22 @@ def main() -> None:
             *args: object,
             finished: Callable[[object], None],
             failed: Callable[[str], None] | None = None,
+            cancel_event: threading.Event | None = None,
+            database: bool = False,
         ) -> None:
             task = BackgroundTask(operation, *args)
+            task.cancel_event = cancel_event
+            task.database_access = database
 
             def completed(result: object) -> None:
                 self._task_finished(task)
-                finished(result)
+                if not self._closing.is_set():
+                    finished(result)
 
             def failed_operation(message: str) -> None:
                 self._task_finished(task)
+                if self._closing.is_set():
+                    return
                 if failed is None:
                     self._show_error("Operation failed", message)
                 else:
@@ -837,14 +861,17 @@ def main() -> None:
             )
             self.runtime_summary.setText("Combined runtime: calculating...")
             paths = [path for path, _tags in videos]
+            self.runtime_stop.set()
+            self.runtime_stop = threading.Event()
             self._run_task(
                 ReelTag.combined_video_runtime,
                 paths,
-                self._closing,
+                self.runtime_stop,
                 finished=lambda result: self._runtime_loaded(result, paths),
                 failed=lambda message: self.runtime_summary.setText(
                     f"Combined runtime unavailable: {message}"
                 ),
+                cancel_event=self.runtime_stop,
             )
             if videos:
                 self.results_stack.setCurrentWidget(self.results)
@@ -971,6 +998,8 @@ def main() -> None:
                 stop,
                 finished=lambda result: self._videos_added(result, progress),
                 failed=lambda message: self._video_add_failed(message, progress, stop),
+                cancel_event=stop,
+                database=True,
             )
 
         def _videos_added(
@@ -1000,7 +1029,7 @@ def main() -> None:
         ) -> None:
             cancelled = stop.is_set()
             progress.close()
-            if cancelled:
+            if cancelled or "cancelled" in message.casefold():
                 self.status_label.setText("Import cancelled; no files were added.")
                 return
             self._show_error("Could not add videos", message)
@@ -1304,6 +1333,8 @@ def main() -> None:
                 atomic,
                 finished=lambda result: self._relink_finished(result, progress, stop),
                 failed=lambda message: self._relink_failed(message, progress),
+                cancel_event=stop,
+                database=True,
             )
 
         def _relink_finished(
@@ -1368,10 +1399,14 @@ def main() -> None:
             self.refresh_requested.emit()
 
         def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-            self.stop_live_tag_bridge()
             self._closing.set()
+            self.stop_live_tag_bridge()
+            self.runtime_stop.set()
             self.task_pool.clear()
-            self.task_pool.waitForDone()
+            for task in self.tasks:
+                if task.cancel_event is not None:
+                    task.cancel_event.set()
+            self.task_pool.waitForDone(3000)
             super().closeEvent(event)
 
         def _show_error(self, title: str, message: str) -> None:
