@@ -154,9 +154,15 @@ if [[ ! -f "$qt_app_source" ]]; then
   printf 'Missing Qt application source: %s\n' "$qt_app_source" >&2
   exit 1
 fi
+uninstall_source="$source_dir/uninstall-video-tags.sh"
+if [[ ! -f "$uninstall_source" ]]; then
+  printf 'Missing uninstaller: %s\n' "$uninstall_source" >&2
+  exit 1
+fi
 install -m 644 "$core_source" "$app_dir/reeltag_core.py"
 install -m 755 "$qt_app_source" "$app_dir/ReelTagQt.py"
 install -m 755 "$source_dir/launch-reeltag.sh" "$app_dir/launch-reeltag.sh"
+install -m 755 "$uninstall_source" "$app_dir/uninstall-video-tags.sh"
 rm -f "$app_dir/launch-reeltag-qt.sh"
 printf '%s\n' "$qt_python" >"$app_dir/python-executable"
 chmod 600 "$app_dir/python-executable"

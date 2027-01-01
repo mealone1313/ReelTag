@@ -73,6 +73,9 @@ class QtFrontendSmokeTests(unittest.TestCase):
             installed_launcher = (
                 Path(home) / ".local" / "opt" / "reeltag" / "launch-reeltag.sh"
             )
+            installed_uninstaller = (
+                Path(home) / ".local" / "opt" / "reeltag" / "uninstall-video-tags.sh"
+            )
             python_executable = (
                 Path(home) / ".local" / "opt" / "reeltag" / "python-executable"
             )
@@ -94,6 +97,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
             self.assertTrue(installed_app.is_file())
             self.assertTrue(installed_core.is_file())
             self.assertTrue(installed_launcher.is_file())
+            self.assertTrue(installed_uninstaller.is_file())
             self.assertEqual(
                 Path(python_executable.read_text(encoding="utf-8").strip()).resolve(),
                 Path(sys.executable).resolve(),
@@ -112,6 +116,161 @@ class QtFrontendSmokeTests(unittest.TestCase):
             self.assertFalse((old_app_dir / "launch-reeltag-qt.sh").exists())
             self.assertFalse((Path(home) / "Desktop" / "Reeltag Qt.desktop").exists())
             self.assertFalse((Path(home, "Desktop") / "Reeltag.desktop").exists())
+
+    def test_linux_uninstaller_removes_only_owned_files_and_preserves_data(
+        self,
+    ) -> None:
+        try:
+            from PySide6 import QtCore  # noqa: F401
+        except ImportError as error:
+            self.skipTest(f"PySide6 unavailable: {error}")
+
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as home:
+            environment = os.environ.copy()
+            environment["HOME"] = home
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in sys.path if path
+            )
+            data_home = Path(home) / "xdg-data"
+            environment["XDG_DATA_HOME"] = str(data_home)
+            desktop = Path(home) / "Desktop"
+            desktop.mkdir()
+
+            install = subprocess.run(
+                [str(project / "install-video-tags.sh")],
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(install.returncode, 0, install.stderr)
+
+            app_dir = Path(home) / ".local" / "opt" / "reeltag"
+            library_dir = data_home / "reeltag"
+            library_dir.mkdir(parents=True, exist_ok=True)
+            database = library_dir / ".video-tags.sqlite3"
+            database.write_bytes(b"preserve database")
+            backup = library_dir / "backups" / "before-update.sqlite3"
+            backup.parent.mkdir()
+            backup.write_bytes(b"preserve backup")
+            preferences = library_dir / ".reeltag-theme.json"
+            preferences.write_text('{"dark_mode": true}\n', encoding="utf-8")
+            unrelated_app_file = app_dir / "keep.txt"
+            unrelated_app_file.write_text("unrelated", encoding="utf-8")
+            unrelated_desktop = data_home / "applications" / "Other.desktop"
+            unrelated_desktop.write_text("unrelated", encoding="utf-8")
+            unrelated_shortcut = desktop / "Other.desktop"
+            unrelated_shortcut.write_text("unrelated", encoding="utf-8")
+            native_extension_dir = data_home / "vlc" / "lua" / "extensions"
+            native_extension_dir.mkdir(parents=True, exist_ok=True)
+            unrelated_extension = native_extension_dir / "Other.lua"
+            unrelated_extension.write_text("-- unrelated\n", encoding="utf-8")
+            flatpak_extension = (
+                Path(home)
+                / ".var/app/org.videolan.VLC/data/vlc/lua/extensions/ReelTag.lua"
+            )
+            flatpak_extension.parent.mkdir(parents=True, exist_ok=True)
+            flatpak_extension.write_text("-- reel tag\n", encoding="utf-8")
+
+            database_hash = database.read_bytes()
+            uninstall = subprocess.run(
+                [str(project / "uninstall-video-tags.sh")],
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(uninstall.returncode, 0, uninstall.stderr)
+            self.assertIn(str(library_dir), uninstall.stdout)
+            self.assertIn("Preserved portable", uninstall.stdout)
+            self.assertEqual(database.read_bytes(), database_hash)
+            self.assertEqual(backup.read_bytes(), b"preserve backup")
+            self.assertTrue(preferences.is_file())
+            self.assertTrue(unrelated_app_file.is_file())
+            self.assertTrue(unrelated_desktop.is_file())
+            self.assertTrue(unrelated_shortcut.is_file())
+            self.assertTrue(unrelated_extension.is_file())
+            self.assertFalse((app_dir / "ReelTagQt.py").exists())
+            self.assertFalse((app_dir / "reeltag_core.py").exists())
+            self.assertFalse((app_dir / "uninstall-video-tags.sh").exists())
+            self.assertFalse((data_home / "applications/reeltag.desktop").exists())
+            self.assertFalse((desktop / "ReelTag.desktop").exists())
+            self.assertFalse(
+                (data_home / "icons/hicolor/256x256/apps/ReelTag.png").exists()
+            )
+            self.assertFalse((native_extension_dir / "ReelTag.lua").exists())
+            self.assertFalse(flatpak_extension.exists())
+
+            repeat = subprocess.run(
+                [str(project / "uninstall-video-tags.sh")],
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(repeat.returncode, 0, repeat.stderr)
+            self.assertEqual(database.read_bytes(), database_hash)
+            self.assertTrue(unrelated_app_file.is_file())
+
+    def test_linux_uninstaller_does_not_follow_symlinked_app_directory(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as home:
+            environment = os.environ.copy()
+            environment["HOME"] = home
+            environment["XDG_DATA_HOME"] = str(Path(home) / "xdg-data")
+            outside = Path(home) / "outside"
+            outside.mkdir()
+            sentinel = outside / "ReelTagQt.py"
+            sentinel.write_text("preserve", encoding="utf-8")
+            app_dir = Path(home) / ".local" / "opt" / "reeltag"
+            app_dir.parent.mkdir(parents=True)
+            app_dir.symlink_to(outside, target_is_directory=True)
+
+            result = subprocess.run(
+                [str(project / "uninstall-video-tags.sh")],
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(app_dir.is_symlink())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve")
+            self.assertIn("because it is a symlink", result.stdout)
+
+    def test_linux_uninstaller_does_not_follow_symlinked_app_parent(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as home:
+            environment = os.environ.copy()
+            environment["HOME"] = home
+            environment["XDG_DATA_HOME"] = str(Path(home) / "xdg-data")
+            outside = Path(home) / "outside"
+            installed = outside / "opt" / "reeltag"
+            installed.mkdir(parents=True)
+            sentinel = installed / "ReelTagQt.py"
+            sentinel.write_text("preserve", encoding="utf-8")
+            dot_local = Path(home) / ".local"
+            dot_local.symlink_to(outside, target_is_directory=True)
+
+            result = subprocess.run(
+                [str(project / "uninstall-video-tags.sh")],
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(dot_local.is_symlink())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve")
+            self.assertIn("symlinked directory", result.stdout)
 
     def test_qt_launcher_uses_recorded_python_and_replaces_stale_log(self) -> None:
         project = Path(__file__).resolve().parents[1]

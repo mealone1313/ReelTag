@@ -7,6 +7,8 @@
 - Run `python3 -m unittest discover -s tests`.
 - Run `python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py
   build-portable.py tests/*.py` and `bash -n install-video-tags.sh`.
+- Run `bash -n uninstall-video-tags.sh` and the focused uninstaller tests for
+  Linux install/removal changes.
 - Run `ruff check .` and `ruff format --check .` after installing
   `requirements-dev.txt`.
 - Update the README when commands, file locations, supported behavior, or UI
@@ -16,15 +18,22 @@
 
 ## Windows release signing
 
-Tagged Windows builds require two repository Actions secrets:
+Windows portable builds support these optional repository Actions secrets:
 
 - `WINDOWS_SIGNING_CERTIFICATE`: a base64-encoded `.pfx` Authenticode
   certificate.
 - `WINDOWS_SIGNING_PASSWORD`: the certificate password.
 
+These are encrypted GitHub Actions repository configuration values. They are
+not read by normal source, Linux user, or portable installations. If both
+secrets are absent, the build explicitly produces an unsigned
+portable/source-available Windows artifact. If both are present, the tagged
+build signs and verifies `ReelTag.exe` with SHA-256 and a DigiCert RFC 3161
+timestamp before creating the release archive. If exactly one is present, the
+workflow fails rather than silently changing signing mode.
+
 Store the certificate only in the protected GitHub secret, never in the
-repository. The tagged build signs and verifies `ReelTag.exe` with SHA-256 and
-a DigiCert RFC 3161 timestamp before creating the release archive.
+repository.
 
 The current workflow expects a PKCS #12 (`.pfx`/`.p12`) file that contains:
 
@@ -77,18 +86,22 @@ For an authorized, exportable PFX:
    `http://timestamp.digicert.com`, SHA-256 for both the file digest and
    timestamp digest, and fails if signing or Authenticode verification fails.
 
-The workflow currently signs and verifies the main `ReelTag.exe`. A managed
-signing service or a stricter packaging policy can additionally sign supported
-PE files bundled inside the portable directory. Never commit, upload, echo, or
-paste the PFX, password, decoded bytes, or private key into logs or issues.
+When configured, the workflow signs and verifies the main `ReelTag.exe`. A
+managed signing service or a stricter packaging policy can additionally sign
+supported PE files bundled inside the portable directory. Never commit, upload,
+echo, or paste the PFX, password, decoded bytes, or private key into logs or
+issues.
 
-After a `v*` tag passes the portable Windows and Linux jobs, the separate
-post-build publishing workflow publishes both archives to the corresponding
-GitHub Release. It receives elevated `contents: write` access only after that
+After a `v*` tag passes the portable Windows and Linux jobs, each archive is
+given a SHA-256 sidecar. The separate post-build publishing workflow verifies
+the archive against that sidecar, creates `SHA256SUMS.txt`, reads the Windows
+signed/unsigned status from the package, and refuses publication on a mismatch
+or unknown status. It receives elevated `contents: write` access only after a
 successful tag build; reusable PR builds remain read-only. The publishing job
-creates a release with generated notes when needed, or replaces the two assets
-on a rerun. Do not push a release tag until both signing secrets are configured
-and the full main-branch CI run is green.
+creates a release with signing disclosure and generated notes when needed, or
+replaces the assets and disclosure on a rerun. Checksums detect mismatch with
+the release manifest but are not independent publisher trust. Do not push a
+release tag until the full main-branch CI run is green.
 
 References:
 
