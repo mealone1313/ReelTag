@@ -15,6 +15,12 @@ All notable changes to this project are documented here, following
 - Issue and pull request templates.
 - README links and first-run instructions for released Linux and Windows packages.
 - Ruff lint and formatting checks for development and CI.
+- Cancellable atomic multi-file imports, recursive Add folder scanning, tag
+  completion, combined-runtime results, and keyboard shortcuts.
+- Database integrity checks, pre-migration backups, manual backup/restore, and
+  non-destructive startup recovery from corrupt or inaccessible libraries.
+- Windows drive-letter file URI handling for VLC, MPRIS, playback, and live
+  tagging.
 
 ### Changed
 - Moved media-player and playback controls to the sidebar, and selection and
@@ -34,3 +40,7 @@ All notable changes to this project are documented here, following
   canonical data directory, retain the existing desktop-file ID across
   upgrades, and avoid duplicate renamed VLC extensions.
 - Target tagged GitHub Release commands explicitly at the source repository.
+- Show the complete existing library on startup and provide a clear Add videos
+  empty state.
+- Allow tags to be added to known missing files without re-registering or
+  re-hashing unavailable media.

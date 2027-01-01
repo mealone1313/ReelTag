@@ -19,7 +19,8 @@ import threading
 from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
-from pathlib import Path
+from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -50,21 +51,30 @@ def portable_directory() -> Path | None:
 
 PORTABLE_DIR = portable_directory()
 
+VIDEO_TAGS_DATABASE_FILE = ".video-tags.sqlite3"
+DATA_DIRECTORY_METADATA_NAMES = {".ds_store", "desktop.ini", "thumbs.db"}
+
+
+def _data_directory_priority(path: Path) -> int:
+    try:
+        if not path.is_dir():
+            return 0
+        priority = 1
+        for entry in path.iterdir():
+            lowered_name = entry.name.casefold()
+            if lowered_name in DATA_DIRECTORY_METADATA_NAMES or lowered_name.startswith(
+                "._"
+            ):
+                continue
+            return 2
+    except OSError:
+        return 0
+    return priority
+
 
 def prefer_data_directory(current: Path, legacy: Path) -> Path:
-    if legacy.exists():
-        if current.exists():
-            try:
-                if current.samefile(legacy):
-                    return current
-            except OSError:
-                pass
-            if current.is_dir() and any(current.iterdir()):
-                return current
-        if legacy.is_dir() and any(legacy.iterdir()):
-            return legacy
-        if not current.exists():
-            return legacy
+    if _data_directory_priority(legacy) > _data_directory_priority(current):
+        return legacy
     return current
 
 
@@ -92,7 +102,7 @@ def default_data_directory() -> Path:
 
 DATA_DIR = default_data_directory()
 DB_DIR = DATA_DIR
-DB_PATH = DB_DIR / ".video-tags.sqlite3"
+DB_PATH = DB_DIR / VIDEO_TAGS_DATABASE_FILE
 THEME_PREFERENCES_FILE = ".reeltag-theme.json"
 TAG_BRIDGE_HOST = "127.0.0.1"
 TAG_BRIDGE_PORT = 47653
@@ -130,6 +140,156 @@ VIDEO_EXTENSIONS = {
 }
 SCAN_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv"}
 MAIN_WINDOW_SIZE = (1347, 748)
+APPLICATION_VERSION = "0.1.4"
+DATABASE_BACKUP_DIRECTORY = "backups"
+
+
+def _database_quick_check(connection: sqlite3.Connection) -> None:
+    rows = connection.execute("PRAGMA quick_check").fetchall()
+    if rows != [("ok",)]:
+        details = "; ".join(str(row[0]) for row in rows[:3])
+        raise sqlite3.DatabaseError(
+            f"Database integrity check failed: {details or 'unknown corruption'}"
+        )
+
+
+def database_backup_directory(db_path: Path) -> Path:
+    return db_path.parent / DATABASE_BACKUP_DIRECTORY
+
+
+def create_database_backup(db_path: Path, reason: str = "manual") -> Path:
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Database file not found: {db_path}")
+    backup_directory = database_backup_directory(db_path)
+    backup_directory.mkdir(parents=True, exist_ok=True)
+    safe_reason = re.sub(r"[^a-z0-9-]+", "-", reason.casefold()).strip("-")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    destination = backup_directory / (
+        f"{db_path.name}.{timestamp}.{safe_reason or 'backup'}.sqlite3"
+    )
+    counter = 1
+    while destination.exists():
+        destination = backup_directory / (
+            f"{db_path.name}.{timestamp}.{safe_reason or 'backup'}-{counter}.sqlite3"
+        )
+        counter += 1
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    try:
+        with (
+            closing(connect_database(db_path)) as source,
+            closing(sqlite3.connect(temporary)) as target,
+        ):
+            _database_quick_check(source)
+            source.backup(target)
+            _database_quick_check(target)
+        temporary.replace(destination)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+    return destination
+
+
+def list_database_backups(db_path: Path) -> list[Path]:
+    directory = database_backup_directory(db_path)
+    if not directory.is_dir():
+        return []
+    prefix = f"{Path(db_path).name}."
+    return sorted(
+        (
+            path
+            for path in directory.iterdir()
+            if path.is_file() and path.name.startswith(prefix)
+        ),
+        reverse=True,
+    )
+
+
+def preserve_database_files(db_path: Path, reason: str) -> Path | None:
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        return None
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    safe_reason = re.sub(r"[^a-z0-9-]+", "-", reason.casefold()).strip("-")
+    preserved = db_path.with_name(
+        f"{db_path.name}.{timestamp}.{safe_reason or 'preserved'}"
+    )
+    counter = 1
+    while preserved.exists():
+        preserved = db_path.with_name(
+            f"{db_path.name}.{timestamp}.{safe_reason or 'preserved'}-{counter}"
+        )
+        counter += 1
+    db_path.replace(preserved)
+    for suffix in ("-journal", "-wal", "-shm"):
+        sidecar = Path(f"{db_path}{suffix}")
+        if sidecar.is_file():
+            sidecar.replace(Path(f"{preserved}{suffix}"))
+    return preserved
+
+
+def _validate_reeltag_database(db_path: Path) -> None:
+    with closing(sqlite3.connect(db_path)) as connection:
+        _database_quick_check(connection)
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if not {"videos", "video_tags"} <= tables:
+            raise sqlite3.DatabaseError(
+                "Selected backup is not a ReelTag library database."
+            )
+        video_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(videos)")
+        }
+        tag_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(video_tags)")
+        }
+        if (
+            "path" not in video_columns
+            or not {
+                "video_path",
+                "tag",
+            }
+            <= tag_columns
+        ):
+            raise sqlite3.DatabaseError(
+                "Selected backup uses an incompatible ReelTag schema."
+            )
+
+
+def restore_database_backup(db_path: Path, backup_path: Path) -> None:
+    db_path = Path(db_path)
+    backup_path = Path(backup_path)
+    if not backup_path.is_file():
+        raise FileNotFoundError(f"Backup file not found: {backup_path}")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = db_path.with_name(f"{db_path.name}.restore-tmp")
+    try:
+        temporary.unlink(missing_ok=True)
+        with (
+            closing(sqlite3.connect(backup_path)) as source,
+            closing(sqlite3.connect(temporary)) as target,
+        ):
+            _database_quick_check(source)
+            source.backup(target)
+            _database_quick_check(target)
+        _validate_reeltag_database(temporary)
+        _migrate_database(temporary)
+        _validate_reeltag_database(temporary)
+        preserve_database_files(db_path, "pre-restore")
+        temporary.replace(db_path)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def reset_database_preserving_original(db_path: Path) -> Path | None:
+    preserved = preserve_database_files(db_path, "preserved-before-reset")
+    initialize_database(db_path)
+    return preserved
 
 
 def load_dark_mode_preference() -> bool:
@@ -175,37 +335,79 @@ def connect_database(db_path: Path = DB_PATH) -> sqlite3.Connection:
     return connection
 
 
-def initialize_database(db_path: Path = DB_PATH) -> None:
+def initialize_database(
+    db_path: Path = DB_PATH, backup_before_schema: bool = True
+) -> None:
     if db_path == DB_PATH:
         DB_DIR.mkdir(parents=True, exist_ok=True)
     else:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(connect_database(db_path)) as connection, connection:
-        connection.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS videos (
-                path TEXT PRIMARY KEY,
-                file_hash TEXT
-            );
-            CREATE TABLE IF NOT EXISTS video_tags (
-                video_path TEXT NOT NULL REFERENCES videos(path) ON DELETE CASCADE,
-                tag TEXT NOT NULL COLLATE NOCASE,
-                PRIMARY KEY (video_path, tag)
-            );
-            """
-        )
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(videos)")}
-        if "file_hash" not in columns:
-            connection.execute("ALTER TABLE videos ADD COLUMN file_hash TEXT")
-            for (video_path,) in connection.execute(
-                "SELECT path FROM videos"
+    if db_path.is_file():
+        with closing(connect_database(db_path)) as existing:
+            _database_quick_check(existing)
+            tables = {
+                row[0]
+                for row in existing.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            columns = (
+                {row[1] for row in existing.execute("PRAGMA table_info(videos)")}
+                if "videos" in tables
+                else set()
+            )
+            needs_data_backfill = False
+            if "file_hash" in columns:
+                needs_data_backfill = any(
+                    file_hash is None and Path(video_path).is_file()
+                    for video_path, file_hash in existing.execute(
+                        "SELECT path, file_hash FROM videos"
+                    )
+                )
+            needs_schema_update = not {"videos", "video_tags"} <= tables or (
+                "file_hash" not in columns
+            )
+        if backup_before_schema and (needs_schema_update or needs_data_backfill):
+            create_database_backup(db_path, "pre-schema")
+    _migrate_database(db_path)
+
+
+def _migrate_database(db_path: Path) -> None:
+    with closing(connect_database(db_path)) as connection:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS videos (
+                    path TEXT PRIMARY KEY,
+                    file_hash TEXT
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS video_tags (
+                    video_path TEXT NOT NULL REFERENCES videos(path)
+                        ON DELETE CASCADE,
+                    tag TEXT NOT NULL COLLATE NOCASE,
+                    PRIMARY KEY (video_path, tag)
+                )
+                """
+            )
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(videos)")
+            }
+            if "file_hash" not in columns:
+                connection.execute("ALTER TABLE videos ADD COLUMN file_hash TEXT")
+            for video_path, file_hash in connection.execute(
+                "SELECT path, file_hash FROM videos"
             ).fetchall():
-                if not Path(video_path).is_file():
+                if file_hash is not None or not Path(video_path).is_file():
                     continue
-                file_hash = hash_video_file(video_path)
+                new_hash = hash_video_file(video_path)
                 existing = connection.execute(
                     "SELECT path FROM videos WHERE file_hash = ?",
-                    (file_hash,),
+                    (new_hash,),
                 ).fetchone()
                 if existing:
                     existing_path = existing[0]
@@ -223,18 +425,28 @@ def initialize_database(db_path: Path = DB_PATH) -> None:
                 else:
                     connection.execute(
                         "UPDATE videos SET file_hash = ? WHERE path = ?",
-                        (file_hash, video_path),
+                        (new_hash, video_path),
                     )
-        connection.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS videos_file_hash_idx "
-            "ON videos(file_hash) WHERE file_hash IS NOT NULL"
-        )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS videos_file_hash_idx "
+                "ON videos(file_hash) WHERE file_hash IS NOT NULL"
+            )
+            connection.commit()
+        except (OSError, RuntimeError, sqlite3.Error):
+            connection.rollback()
+            raise
 
 
-def hash_video_file(video_path: str) -> str:
+class ImportCancelled(RuntimeError):
+    """Raised when a user cancels a video import."""
+
+
+def hash_video_file(video_path: str, stop: threading.Event | None = None) -> str:
     digest = hashlib.sha256()
     with Path(video_path).expanduser().open("rb") as video_file:
         for chunk in iter(lambda: video_file.read(1024 * 1024), b""):
+            if stop is not None and stop.is_set():
+                raise ImportCancelled("Video import cancelled.")
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -289,63 +501,101 @@ def rebase_portable_library(db_path: Path) -> int:
     )
 
 
-def register_video(db_path: Path, video_path: str) -> str:
-    resolved_path = str(Path(video_path).expanduser().resolve())
-    if not Path(resolved_path).is_file():
-        raise FileNotFoundError(f"Video file not found: {resolved_path}")
-    file_hash = hash_video_file(resolved_path)
+def _prepare_video(
+    video_path: str, stop: threading.Event | None = None
+) -> tuple[str, str]:
+    path = Path(video_path).expanduser().resolve()
+    if stop is not None and stop.is_set():
+        raise ImportCancelled("Video import cancelled.")
+    if not path.is_file():
+        raise FileNotFoundError(f"Video file not found: {path}")
+    try:
+        return str(path), hash_video_file(str(path), stop)
+    except (OSError, ImportCancelled, RuntimeError) as error:
+        raise type(error)(f"{path}: {error}") from error
 
-    with closing(connect_database(db_path)) as connection, connection:
-        existing = connection.execute(
-            "SELECT path FROM videos WHERE file_hash = ?",
-            (file_hash,),
-        ).fetchone()
-        if existing:
-            previous_path = existing[0]
-            if previous_path != resolved_path:
-                connection.execute(
-                    """
-                    DELETE FROM videos
-                    WHERE path = ? AND (file_hash IS NULL OR file_hash != ?)
-                    """,
-                    (resolved_path, file_hash),
-                )
-                connection.execute(
-                    """
-                    INSERT INTO videos(path, file_hash) VALUES (?, NULL)
-                    ON CONFLICT(path) DO NOTHING
-                    """,
-                    (resolved_path,),
-                )
-                connection.execute(
-                    """
-                    INSERT INTO video_tags(video_path, tag)
-                    SELECT ?, tag FROM video_tags WHERE video_path = ?
-                    ON CONFLICT(video_path, tag) DO NOTHING
-                    """,
-                    (resolved_path, previous_path),
-                )
-                connection.execute(
-                    "DELETE FROM videos WHERE path = ?", (previous_path,)
-                )
-                connection.execute(
-                    "UPDATE videos SET file_hash = ? WHERE path = ?",
-                    (file_hash, resolved_path),
-                )
-            return resolved_path
 
-        connection.execute(
-            """
-            INSERT INTO videos(path, file_hash) VALUES (?, ?)
-            ON CONFLICT(path) DO UPDATE SET file_hash = excluded.file_hash
-            """,
-            (resolved_path, file_hash),
-        )
+def _register_prepared_video(
+    connection: sqlite3.Connection, resolved_path: str, file_hash: str
+) -> str:
+    existing = connection.execute(
+        "SELECT path FROM videos WHERE file_hash = ?",
+        (file_hash,),
+    ).fetchone()
+    if existing:
+        previous_path = existing[0]
+        if previous_path != resolved_path:
+            connection.execute(
+                """
+                DELETE FROM videos
+                WHERE path = ? AND (file_hash IS NULL OR file_hash != ?)
+                """,
+                (resolved_path, file_hash),
+            )
+            connection.execute(
+                """
+                INSERT INTO videos(path, file_hash) VALUES (?, NULL)
+                ON CONFLICT(path) DO NOTHING
+                """,
+                (resolved_path,),
+            )
+            connection.execute(
+                """
+                INSERT INTO video_tags(video_path, tag)
+                SELECT ?, tag FROM video_tags WHERE video_path = ?
+                ON CONFLICT(video_path, tag) DO NOTHING
+                """,
+                (resolved_path, previous_path),
+            )
+            connection.execute("DELETE FROM videos WHERE path = ?", (previous_path,))
+            connection.execute(
+                "UPDATE videos SET file_hash = ? WHERE path = ?",
+                (file_hash, resolved_path),
+            )
+        return resolved_path
+
+    connection.execute(
+        """
+        INSERT INTO videos(path, file_hash) VALUES (?, ?)
+        ON CONFLICT(path) DO UPDATE SET file_hash = excluded.file_hash
+        """,
+        (resolved_path, file_hash),
+    )
     return resolved_path
 
 
-def register_videos(db_path: Path, video_paths: list[str]) -> list[str]:
-    return [register_video(db_path, video_path) for video_path in video_paths]
+def register_video(db_path: Path, video_path: str) -> str:
+    resolved_path, file_hash = _prepare_video(video_path)
+    with closing(connect_database(db_path)) as connection, connection:
+        return _register_prepared_video(connection, resolved_path, file_hash)
+
+
+def register_videos(
+    db_path: Path,
+    video_paths: list[str],
+    stop: threading.Event | None = None,
+) -> list[str]:
+    prepared = []
+    seen = set()
+    for video_path in video_paths:
+        resolved_path, file_hash = _prepare_video(video_path, stop)
+        if resolved_path not in seen:
+            seen.add(resolved_path)
+            prepared.append((resolved_path, file_hash))
+
+    if stop is not None and stop.is_set():
+        raise ImportCancelled("Video import cancelled; no files were added.")
+    with closing(connect_database(db_path)) as connection, connection:
+        registered = []
+        for resolved_path, file_hash in prepared:
+            if stop is not None and stop.is_set():
+                raise ImportCancelled("Video import cancelled; no files were added.")
+            registered.append(
+                _register_prepared_video(connection, resolved_path, file_hash)
+            )
+        if stop is not None and stop.is_set():
+            raise ImportCancelled("Video import cancelled; no files were added.")
+        return registered
 
 
 @dataclass
@@ -370,9 +620,117 @@ def relink_selected_videos(
     video_paths: Iterable[str],
     stop: threading.Event,
     add_unmatched: bool = False,
+    atomic: bool = False,
 ) -> RelinkResult:
     result = RelinkResult()
     seen: set[str] = set()
+
+    def apply_candidate(
+        connection: sqlite3.Connection, path: Path, file_hash: str
+    ) -> None:
+        existing = connection.execute(
+            "SELECT path FROM videos WHERE file_hash = ?", (file_hash,)
+        ).fetchone()
+        if existing is None:
+            if add_unmatched:
+                if connection.execute(
+                    "SELECT 1 FROM videos WHERE path = ?", (str(path),)
+                ).fetchone():
+                    result.skipped += 1
+                    return
+                connection.execute(
+                    "INSERT INTO videos(path, file_hash) VALUES (?, ?)",
+                    (str(path), file_hash),
+                )
+                result.added.append(str(path))
+            else:
+                result.unmatched += 1
+            return
+        old_path = existing[0]
+        if old_path == str(path):
+            result.skipped += 1
+            return
+        try:
+            Path(old_path).stat()
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        else:
+            result.skipped += 1
+            return
+        if connection.execute(
+            "SELECT 1 FROM videos WHERE path = ?", (str(path),)
+        ).fetchone():
+            result.skipped += 1
+            return
+        connection.execute(
+            "INSERT INTO videos(path, file_hash) VALUES (?, NULL)",
+            (str(path),),
+        )
+        connection.execute(
+            "INSERT INTO video_tags(video_path, tag) "
+            "SELECT ?, tag FROM video_tags WHERE video_path = ?",
+            (str(path), old_path),
+        )
+        connection.execute("DELETE FROM videos WHERE path = ?", (old_path,))
+        connection.execute(
+            "UPDATE videos SET file_hash = ? WHERE path = ?",
+            (file_hash, str(path)),
+        )
+        result.relinked[old_path] = str(path)
+
+    def prepare_candidate(selected_path: str) -> tuple[Path, str]:
+        path = Path(selected_path).expanduser().resolve()
+        before = path.stat()
+        file_hash = (
+            hash_video_file(str(path), stop) if atomic else hash_video_file(str(path))
+        )
+        after = path.stat()
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+        ):
+            raise RuntimeError("The file changed while it was being scanned.")
+        return path, file_hash
+
+    if atomic:
+        prepared = []
+        for selected_path in video_paths:
+            if stop.is_set():
+                break
+            if selected_path in seen:
+                continue
+            seen.add(selected_path)
+            try:
+                prepared.append((selected_path, *prepare_candidate(selected_path)))
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+                result.errors.append(f"{selected_path}: {error}")
+                break
+        if stop.is_set() or result.errors:
+            return RelinkResult(errors=result.errors)
+        if not prepared:
+            return result
+        with closing(connect_database(db_path)) as connection:
+            try:
+                selected_path = str(db_path)
+                connection.execute("BEGIN IMMEDIATE")
+                for selected_path, path, file_hash in prepared:
+                    if stop.is_set():
+                        raise ImportCancelled(
+                            "Folder import cancelled; no files were added."
+                        )
+                    apply_candidate(connection, path, file_hash)
+                if stop.is_set():
+                    raise ImportCancelled(
+                        "Folder import cancelled; no files were added."
+                    )
+                connection.commit()
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+                connection.rollback()
+                return RelinkResult(errors=[f"{selected_path}: {error}"])
+        return result
+
     for selected_path in video_paths:
         if stop.is_set():
             break
@@ -380,71 +738,12 @@ def relink_selected_videos(
             continue
         seen.add(selected_path)
         try:
-            path = Path(selected_path).expanduser().resolve()
-            before = path.stat()
-            file_hash = hash_video_file(str(path))
-            after = path.stat()
-            if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
-                after.st_dev,
-                after.st_ino,
-                after.st_size,
-                after.st_mtime_ns,
-            ):
-                raise RuntimeError("The file changed while it was being scanned.")
+            path, file_hash = prepare_candidate(selected_path)
             if stop.is_set():
                 break
             with closing(connect_database(db_path)) as connection, connection:
                 connection.execute("BEGIN IMMEDIATE")
-                existing = connection.execute(
-                    "SELECT path FROM videos WHERE file_hash = ?", (file_hash,)
-                ).fetchone()
-                if existing is None:
-                    if add_unmatched:
-                        if connection.execute(
-                            "SELECT 1 FROM videos WHERE path = ?", (str(path),)
-                        ).fetchone():
-                            result.skipped += 1
-                            continue
-                        connection.execute(
-                            "INSERT INTO videos(path, file_hash) VALUES (?, ?)",
-                            (str(path), file_hash),
-                        )
-                        connection.commit()
-                        result.added.append(str(path))
-                    else:
-                        result.unmatched += 1
-                    continue
-                old_path = existing[0]
-                if old_path == str(path):
-                    result.skipped += 1
-                    continue
-                try:
-                    Path(old_path).stat()
-                except (FileNotFoundError, NotADirectoryError):
-                    pass
-                else:
-                    result.skipped += 1
-                    continue
-                if connection.execute(
-                    "SELECT 1 FROM videos WHERE path = ?", (str(path),)
-                ).fetchone():
-                    result.skipped += 1
-                    continue
-                connection.execute(
-                    "INSERT INTO videos(path, file_hash) VALUES (?, NULL)",
-                    (str(path),),
-                )
-                connection.execute(
-                    "INSERT INTO video_tags(video_path, tag) "
-                    "SELECT ?, tag FROM video_tags WHERE video_path = ?",
-                    (str(path), old_path),
-                )
-                connection.execute("DELETE FROM videos WHERE path = ?", (old_path,))
-                connection.execute(
-                    "UPDATE videos SET file_hash = ? WHERE path = ?",
-                    (file_hash, str(path)),
-                )
-            result.relinked[old_path] = str(path)
+                apply_candidate(connection, path, file_hash)
         except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
             result.errors.append(f"{selected_path}: {error}")
     return result
@@ -467,6 +766,7 @@ def scan_folders_for_displaced_videos(
     stop: threading.Event,
     progress: Callable[[ScanProgress], None] | None = None,
     files: Iterable[Path] = (),
+    atomic: bool = False,
 ) -> RelinkResult:
     errors: list[str] = []
     if progress:
@@ -541,8 +841,10 @@ def scan_folders_for_displaced_videos(
             if progress and not stop.is_set():
                 progress(ScanProgress("hashing", index + 1, total, path))
 
+    if atomic and errors:
+        return RelinkResult(errors=errors)
     result = relink_selected_videos(
-        db_path, report_candidates(), stop, add_unmatched=True
+        db_path, report_candidates(), stop, add_unmatched=True, atomic=atomic
     )
     result.errors.extend(errors)
     return result
@@ -650,13 +952,55 @@ def format_video_runtime(seconds: float) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
+@dataclass(frozen=True)
+class CombinedRuntime:
+    seconds: float
+    measured: int
+    unavailable: int
+
+
+def combined_video_runtime(
+    video_paths: list[str], stop: threading.Event | None = None
+) -> CombinedRuntime:
+    total = 0.0
+    measured = 0
+    unavailable = 0
+    for path in dict.fromkeys(video_paths):
+        if stop is not None and stop.is_set():
+            raise ImportCancelled("Runtime calculation cancelled.")
+        try:
+            total += probe_video_duration(path)
+            measured += 1
+        except (OSError, RuntimeError):
+            unavailable += 1
+    return CombinedRuntime(total, measured, unavailable)
+
+
 def add_tags_to_videos(db_path: Path, video_paths: list[str], tags: list[str]) -> None:
     normalized_tags = [tag.strip() for tag in tags if tag.strip()]
     if not normalized_tags:
         raise ValueError("Enter at least one tag.")
 
-    normalized_paths = [register_video(db_path, path) for path in video_paths]
+    normalized_paths = list(
+        dict.fromkeys(str(Path(path).expanduser().resolve()) for path in video_paths)
+    )
+    with closing(connect_database(db_path)) as connection:
+        placeholders = ", ".join("?" for _ in normalized_paths)
+        known_paths = {
+            row[0]
+            for row in connection.execute(
+                f"SELECT path FROM videos WHERE path IN ({placeholders})",
+                normalized_paths,
+            )
+        }
+    prepared = [
+        _prepare_video(path)
+        for path in normalized_paths
+        if path not in known_paths or Path(path).is_file()
+    ]
     with closing(connect_database(db_path)) as connection, connection:
+        for path, file_hash in prepared:
+            _register_prepared_video(connection, path, file_hash)
         connection.executemany(
             "INSERT INTO videos(path) VALUES (?) ON CONFLICT(path) DO NOTHING",
             [(video_path,) for video_path in normalized_paths],
@@ -745,15 +1089,27 @@ def remove_videos_from_library(db_path: Path, video_paths: list[str]) -> int:
         return cursor.rowcount
 
 
-def video_path_from_media_uri(uri: str) -> str:
+def _is_windows_absolute_path(value: str) -> bool:
+    return bool(re.match(r"^[A-Za-z]:[\\/]", value))
+
+
+def file_uri_to_path(uri: str) -> str:
     parsed_uri = urlsplit(uri)
     if parsed_uri.scheme != "file" or parsed_uri.netloc not in ("", "localhost"):
         raise ValueError("Live tagging supports local video files only.")
+    decoded_path = unquote(parsed_uri.path)
+    if re.match(r"^/[A-Za-z]:[/\\]", decoded_path):
+        decoded_path = decoded_path[1:]
+    if _is_windows_absolute_path(decoded_path):
+        return str(PureWindowsPath(decoded_path))
+    return str(Path(decoded_path).expanduser().resolve())
 
-    video_path = Path(unquote(parsed_uri.path)).resolve()
-    if not video_path.is_file():
-        raise FileNotFoundError(f"Video file not found: {video_path}")
-    return str(video_path)
+
+def video_path_from_media_uri(uri: str) -> str:
+    path = file_uri_to_path(uri)
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"Video file not found: {path}")
+    return path
 
 
 def add_tags_from_media_uri(uri: str, tag_text: str) -> str:
@@ -805,6 +1161,8 @@ def get_video_category(video_path: str) -> str:
 
 
 class LiveTagRequestHandler(socketserver.StreamRequestHandler):
+    timeout = 5
+
     def handle(self) -> None:
         try:
             request = self.rfile.readline(1_048_577)
@@ -848,7 +1206,8 @@ class LiveTagRequestHandler(socketserver.StreamRequestHandler):
 
 class LiveTagBridge(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
-    daemon_threads = True
+    daemon_threads = False
+    block_on_close = True
 
     def __init__(self) -> None:
         super().__init__((TAG_BRIDGE_HOST, TAG_BRIDGE_PORT), LiveTagRequestHandler)
@@ -1076,7 +1435,7 @@ def build_player_argv(
             return ["explorer.exe", video_paths[0]]
         return ["xdg-open", video_paths[0]]
     if "@@u" in command:
-        uris = [Path(path).resolve().as_uri() for path in video_paths]
+        uris = [media_path_to_uri(path) for path in video_paths]
         marker_index = command.index("@@u")
         return [
             *command[:marker_index],
@@ -1089,14 +1448,24 @@ def build_player_argv(
 
 
 def normalize_media_path(value: str) -> str | None:
+    if _is_windows_absolute_path(value):
+        return str(PureWindowsPath(value))
     parsed = urlsplit(value)
     if parsed.scheme and parsed.scheme != "file":
         return None
     if parsed.scheme == "file":
-        if parsed.netloc not in ("", "localhost"):
+        try:
+            return file_uri_to_path(value)
+        except ValueError:
             return None
-        value = unquote(parsed.path)
     return str(Path(value).expanduser().resolve())
+
+
+def media_path_to_uri(path: str) -> str:
+    if _is_windows_absolute_path(path):
+        normalized = str(PureWindowsPath(path)).replace("\\", "/")
+        return f"file:///{quote(normalized, safe='/:')}"
+    return Path(path).expanduser().resolve().as_uri()
 
 
 def unique_media_paths(video_paths: list[str]) -> list[str]:
@@ -1211,7 +1580,7 @@ def append_paths_to_vlc_playlist(
             port,
             password,
             "/requests/status.json",
-            {"command": "in_enqueue", "input": Path(path).as_uri()},
+            {"command": "in_enqueue", "input": media_path_to_uri(path)},
         )
         existing_paths.add(path)
         added += 1
@@ -1276,7 +1645,7 @@ def append_paths_to_vlc_mpris_playlist(
                     continue
                 dbus.Interface(
                     player, dbus_interface="org.mpris.MediaPlayer2.Player"
-                ).OpenUri(Path(path).as_uri())
+                ).OpenUri(media_path_to_uri(path))
                 existing_paths.add(path)
                 added += 1
             return added, len(video_paths) - added

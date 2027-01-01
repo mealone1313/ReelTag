@@ -77,6 +77,75 @@ class RegisterVideoTests(unittest.TestCase):
                 (current / "current-preferences.json").touch()
                 self.assertEqual(ReelTag.default_data_directory(), current)
 
+    def test_data_directory_prefers_library_data_over_filesystem_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            current = root / "current"
+            legacy = root / "legacy"
+            current.mkdir()
+            legacy.mkdir()
+            (current / ".DS_Store").touch()
+            (legacy / ".video-tags.sqlite3").touch()
+
+            self.assertEqual(
+                ReelTag.prefer_data_directory(current, legacy),
+                legacy,
+            )
+
+            (current / ".reeltag-theme.json").touch()
+            self.assertEqual(
+                ReelTag.prefer_data_directory(current, legacy),
+                current,
+            )
+
+            (legacy / ".video-tags.sqlite3").unlink()
+            self.assertEqual(
+                ReelTag.prefer_data_directory(current, legacy),
+                current,
+            )
+
+    def test_data_directory_prefers_usable_directory_over_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            current = root / "current"
+            legacy = root / "legacy"
+            current.touch()
+            legacy.mkdir()
+
+            self.assertEqual(
+                ReelTag.prefer_data_directory(current, legacy),
+                legacy,
+            )
+
+            legacy.rmdir()
+            legacy.touch()
+            self.assertEqual(
+                ReelTag.prefer_data_directory(current, legacy),
+                current,
+            )
+
+    def test_data_directory_handles_unreadable_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            current = root / "current"
+            legacy = root / "legacy"
+            current.mkdir()
+            legacy.mkdir()
+            (current / "current-preferences.json").touch()
+            (legacy / ".video-tags.sqlite3").touch()
+            original_iterdir = Path.iterdir
+
+            def unreadable_current(path: Path):
+                if path == current:
+                    raise PermissionError("directory is unreadable")
+                return original_iterdir(path)
+
+            with mock.patch.object(Path, "iterdir", unreadable_current):
+                self.assertEqual(
+                    ReelTag.prefer_data_directory(current, legacy),
+                    legacy,
+                )
+
     def test_portable_marker_accepts_legacy_filename(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             portable_root = Path(temporary_directory)
