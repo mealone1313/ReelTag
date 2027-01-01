@@ -6,7 +6,7 @@
 
 - [ ] `python3 -m unittest discover -s tests`
 - [ ] `python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py`
-- [ ] `bash -n install-video-tags.sh`
+- [ ] `bash -n install-video-tags.sh uninstall-video-tags.sh`
 
 ## Checklist
 

@@ -53,7 +53,7 @@ jobs:
       - name: Check Python and installer syntax
         run: |
           python -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py
-          bash -n install-video-tags.sh
+          bash -n install-video-tags.sh uninstall-video-tags.sh
 
   portable:
     name: Portable builds

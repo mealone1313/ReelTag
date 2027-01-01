@@ -6,6 +6,12 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Safe, repeatable `uninstall-video-tags.sh` for the supported Linux user
+  install, preserving databases, backups, settings, portable data, and
+  unrelated files.
+- Optional Windows Authenticode signing with explicit unsigned
+  portable/source-available status, partial-secret failure, SHA-256 sidecars,
+  and verified release checksum manifests.
 - Canonical **ReelTag** spelling across the UI, documentation, portable artifact
   names, and internal extension and launcher filenames, with legacy data and
   installation paths retained through compatibility handling.

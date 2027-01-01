@@ -10,4 +10,5 @@
 - Add focused tests for changed behavior.
 - Validate Python with `python3 -m unittest discover -s tests` and
   `python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py`.
-- Validate the installer with `bash -n install-video-tags.sh`.
+- Validate installer scripts with
+  `bash -n install-video-tags.sh uninstall-video-tags.sh`.
