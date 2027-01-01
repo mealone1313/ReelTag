@@ -29,17 +29,86 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Publish release assets
+      - name: Verify artifact checksums
+        run: |
+          set -euo pipefail
+          cd release-assets
+          for artifact in ReelTag-Linux-x64.tar.gz ReelTag-Windows-x64.zip; do
+            test -s "$artifact"
+            test -s "$artifact.sha256"
+            expected=$(cut -d' ' -f1 "$artifact.sha256")
+            actual=$(sha256sum "$artifact" | cut -d' ' -f1)
+            if [[ "$expected" != "$actual" ]]; then
+              echo "SHA-256 mismatch for $artifact; refusing publication." >&2
+              exit 1
+            fi
+          done
+          sha256sum -c ReelTag-Linux-x64.tar.gz.sha256
+          sha256sum -c ReelTag-Windows-x64.zip.sha256
+          awk '{print $1 "  " $2}' \
+            ReelTag-Linux-x64.tar.gz.sha256 ReelTag-Windows-x64.zip.sha256 \
+            | LC_ALL=C sort > SHA256SUMS.txt
+
+      - name: Prepare signing disclosure and release notes
+        env:
+          TAG_NAME: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          status_files="$(unzip -Z1 release-assets/ReelTag-Windows-x64.zip | grep -E '/WINDOWS-SIGNING-STATUS\.txt$' || true)"
+          test "$(printf '%s\n' \"$status_files\" | sed '/^$/d' | wc -l)" -eq 1
+          status_file="$(printf '%s\n' \"$status_files\" | sed '/^$/d')"
+          signing_status="$(unzip -p release-assets/ReelTag-Windows-x64.zip \"$status_file\" | head -n 1)"
+          case "$signing_status" in
+            "Windows signing status: SIGNED Authenticode build.")
+              windows_disclosure="SIGNED — Authenticode signature and SHA-256 digest were verified by the build workflow."
+              ;;
+            "Windows signing status: UNSIGNED portable/source-available build.")
+              windows_disclosure="UNSIGNED portable/source-available — no Authenticode signature is supplied for this artifact. Keep Windows SmartScreen and Defender protections enabled."
+              ;;
+            *)
+              echo "Unknown Windows signing status; refusing publication." >&2
+              exit 1
+              ;;
+          esac
+          cat >"$RUNNER_TEMP/release-notes.md" <<EOF
+          ## Artifact trust and verification
+
+          - Windows: \`ReelTag-Windows-x64.zip\` — $windows_disclosure
+          - Linux: \`ReelTag-Linux-x64.tar.gz\` — portable/source-available artifact.
+          - Verify downloads against [\`SHA256SUMS.txt\`](https://github.com/${{ github.repository }}/releases/download/$TAG_NAME/SHA256SUMS.txt).
+
+          ### SHA-256 verification
+
+          PowerShell:
+
+          \`\`\`powershell
+          (Get-FileHash .\\ReelTag-Windows-x64.zip -Algorithm SHA256).Hash
+          \`\`\`
+
+          Linux:
+
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+
+          These checksums detect a download mismatch against the values published with the release. They do not provide independent signing or publisher trust. Source remains available from the tagged repository revision.
+          EOF
+
+      - name: Publish verified release assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event.workflow_run.head_branch }}
         run: |
+          test -s "$RUNNER_TEMP/release-notes.md"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
             gh release upload "$TAG_NAME" release-assets/* --clobber
           else
             gh release create "$TAG_NAME" release-assets/* \
               --verify-tag \
               --generate-notes \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
               --title "ReelTag $TAG_NAME"
           fi

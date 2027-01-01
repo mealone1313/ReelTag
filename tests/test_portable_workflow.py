@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import subprocess
@@ -117,19 +118,41 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn('ldd "$plugin_dir/platforms/libqxcb.so"', verification)
         self.assertIn('*"not found"*) exit 1', verification)
 
-    def test_tagged_windows_release_is_signed_and_verified(self) -> None:
+    def test_windows_release_signs_only_with_complete_optional_credentials(
+        self,
+    ) -> None:
+        project = Path(__file__).resolve().parents[1]
+        workflow = (
+            project / ".github" / "workflows" / "portable-builds.yml"
+        ).read_text(encoding="utf-8")
+        signing = workflow.split(
+            "      - name: Sign Windows executable when configured\n", 1
+        )[1].split("      - name: Smoke-test portable package\n", 1)[0]
+
+        self.assertIn("WINDOWS_SIGNING_CERTIFICATE", signing)
+        self.assertIn("WINDOWS_SIGNING_PASSWORD", signing)
+        self.assertIn("-xor", signing)
+        self.assertIn("must both be present or both be absent", signing)
+        self.assertIn("UNSIGNED portable/source-available build", signing)
+        self.assertIn("SIGNED Authenticode build", signing)
+        self.assertIn("WINDOWS-SIGNING-STATUS.txt", signing)
+        self.assertIn("signtool.exe", signing)
+        self.assertIn(" /fd SHA256 /td SHA256 /tr ", signing)
+        self.assertIn(" verify /pa /v ", signing)
+
+    def test_portable_archives_include_verified_checksum_sidecars(self) -> None:
         project = Path(__file__).resolve().parents[1]
         workflow = (
             project / ".github" / "workflows" / "portable-builds.yml"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("name: Sign Windows executable", workflow)
-        self.assertIn("github.ref_type == 'tag'", workflow)
-        self.assertIn("WINDOWS_SIGNING_CERTIFICATE", workflow)
-        self.assertIn("WINDOWS_SIGNING_PASSWORD", workflow)
-        self.assertIn("signtool.exe", workflow)
-        self.assertIn(" /fd SHA256 /td SHA256 /tr ", workflow)
-        self.assertIn(" verify /pa /v ", workflow)
+        self.assertIn("Get-FileHash $archive.FullName -Algorithm SHA256", workflow)
+        self.assertIn("ReelTag-Windows-x64.zip.sha256", workflow)
+        self.assertIn(
+            "sha256sum ReelTag-Linux-x64.tar.gz > ReelTag-Linux-x64.tar.gz.sha256",
+            workflow,
+        )
+        self.assertIn("ReelTag-Linux-x64.tar.gz.sha256", workflow)
 
     def test_tag_workflow_publishes_built_archives_to_github_release(self) -> None:
         project = Path(__file__).resolve().parents[1]
@@ -154,10 +177,77 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertIn("pattern: ReelTag-*-x64", publish_workflow)
         self.assertIn("run-id: ${{ github.event.workflow_run.id }}", publish_workflow)
         self.assertIn("GH_REPO: ${{ github.repository }}", publish_workflow)
+        self.assertIn("name: Verify artifact checksums", publish_workflow)
+        self.assertIn("sha256sum -c ReelTag-Linux-x64.tar.gz.sha256", publish_workflow)
+        self.assertIn("sha256sum -c ReelTag-Windows-x64.zip.sha256", publish_workflow)
+        self.assertIn("SHA256SUMS.txt", publish_workflow)
+        self.assertIn(
+            "SHA-256 mismatch for $artifact; refusing publication.",
+            publish_workflow,
+        )
+        self.assertIn(
+            "Unknown Windows signing status; refusing publication.", publish_workflow
+        )
+        self.assertIn("UNSIGNED portable/source-available", publish_workflow)
+        self.assertIn("SIGNED Authenticode build", publish_workflow)
+        self.assertIn("do not provide independent signing", publish_workflow)
+        self.assertLess(
+            publish_workflow.index("name: Verify artifact checksums"),
+            publish_workflow.index("name: Publish verified release assets"),
+        )
         self.assertIn('gh release create "$TAG_NAME"', publish_workflow)
         self.assertIn('gh release upload "$TAG_NAME"', publish_workflow)
         self.assertIn("--verify-tag", publish_workflow)
+        self.assertIn("--notes-file", publish_workflow)
         self.assertNotIn("  publish-release:\n", build_workflow)
+
+    def test_release_checksum_verification_rejects_tampered_artifacts(self) -> None:
+        project = Path(__file__).resolve().parents[1]
+        publish_workflow = (
+            project / ".github" / "workflows" / "publish-release.yml"
+        ).read_text(encoding="utf-8")
+        step = publish_workflow.split("      - name: Verify artifact checksums\n", 1)[1]
+        command = step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            release_assets = root / "release-assets"
+            release_assets.mkdir()
+            archives = (
+                "ReelTag-Linux-x64.tar.gz",
+                "ReelTag-Windows-x64.zip",
+            )
+            for archive_name in archives:
+                contents = f"contents of {archive_name}".encode()
+                archive = release_assets / archive_name
+                archive.write_bytes(contents)
+                checksum = hashlib.sha256(contents).hexdigest()
+                (release_assets / f"{archive_name}.sha256").write_text(
+                    f"{checksum}  {archive_name}",
+                    encoding="ascii",
+                )
+
+            result = subprocess.run(
+                ["bash", "-e", "-c", textwrap.dedent(command)],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = (release_assets / "SHA256SUMS.txt").read_text(encoding="utf-8")
+            self.assertEqual(len(manifest.splitlines()), 2)
+            self.assertIn(archives[0], manifest)
+            self.assertIn(archives[1], manifest)
+
+            (release_assets / archives[1]).write_bytes(b"tampered")
+            rejected = subprocess.run(
+                ["bash", "-e", "-c", textwrap.dedent(command)],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("SHA-256 mismatch", rejected.stderr)
 
     @unittest.skipUnless(
         os.name == "posix" and shutil.which("bash") and shutil.which("tar"),

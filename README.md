@@ -36,11 +36,28 @@ executable is not supported.
 
 1. Download the Windows x64 archive from
    [GitHub Releases](https://github.com/mealone1313/ReelTag/releases/latest).
-2. Right-click the ZIP file and choose **Extract All**.
-3. Open the extracted portable folder and run `ReelTag.exe`.
+2. Right-click the ZIP file, choose **Extract All**, and select a normal
+   writable folder. Do not run the app from inside the ZIP preview.
+3. Open the extracted portable folder and run `ReelTag.exe`. Keep
+   `_internal/`, `tools/`, `ReelTagData/`, and `VLC-extension/` beside the
+   executable.
 
-Keep the complete extracted folder together. Once signing credentials are
-configured, tagged releases are Authenticode-signed and timestamped.
+The Windows download is a portable ZIP, not a Windows installer. It does not
+register an uninstaller, add a Start-menu entry, or modify the registry.
+Windows may show an unknown-publisher or Microsoft Defender SmartScreen screen
+for an unsigned package, or for a newly trusted publisher. Leave SmartScreen
+and Defender enabled. Verify the download against the published SHA-256
+manifest and review the linked tagged source before deciding whether to use it.
+If the executable has a digital signature, open its Properties dialog and
+inspect **Digital Signatures** to verify the publisher and timestamp. A correct
+signature does not guarantee that SmartScreen reputation has already
+accumulated.
+
+Keep the complete extracted folder together. A tagged Windows release is
+signed and timestamped only when both signing secrets are configured. Otherwise
+it is explicitly labeled an **unsigned portable/source-available** build. A
+`WINDOWS-SIGNING-STATUS.txt` file inside the package records which case
+applies.
 
 Both packages store their local library and settings in `ReelTagData/`. Existing
 portable libraries in `ReeltagData/` remain supported. You do
@@ -151,6 +168,90 @@ The launcher replaces
 `~/reeltag-launch.log` on each attempt, so the file contains only the latest
 startup result, and shows a desktop notification if startup fails.
 
+### Linux uninstall
+
+From an updated source checkout, run:
+
+```bash
+./uninstall-video-tags.sh
+```
+
+If the checkout is no longer available, run the copy installed with ReelTag:
+
+```bash
+~/.local/opt/reeltag/uninstall-video-tags.sh
+```
+
+The command is safe to repeat. It removes only known ReelTag application files,
+the installed launcher and log, ReelTag desktop entries and icon, and the owned
+native/Flatpak VLC extension files. It does not use `sudo`, does not recursively
+delete the application directory, and leaves unrelated files in place. The
+database, tags, backups, preferences, portable data directories, and any files
+outside ReelTag's exact owned paths are preserved and are listed in the
+command output. There is no option to delete user data.
+
+## Windows and portable updates
+
+To update either Windows or Linux portable ReelTag:
+
+1. Close ReelTag and copy the existing `ReelTagData/` folder, or the legacy
+   `ReeltagData/` folder, to a backup location. Do the same for VLC extension
+   files if you customized them.
+2. Extract the new release to a new folder. Do not overwrite the old package
+   first.
+3. Replace the new package's empty `ReelTagData/` with the populated old data
+   directory, then run the new copy and confirm the library is visible.
+4. Keep the old folder until the new library and playback paths have been
+   verified. When a USB drive-letter or volume name changes, ReelTag can rebase
+   saved paths by their file hashes; unrelated media still requires relinking.
+5. To remove a portable copy, first make sure `ReelTagData/` has been preserved,
+   then delete or archive the complete extracted folder manually.
+
+Verify each downloaded archive before extraction. Compare the release's
+`SHA256SUMS.txt` with the local result:
+
+```powershell
+(Get-FileHash .\ReelTag-Windows-x64.zip -Algorithm SHA256).Hash
+```
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
+
+The build fails publication when the archive no longer matches its generated
+sidecar hash. A matching release checksum detects a transfer or content mismatch
+against the value published by GitHub; it is not independent signing or
+publisher trust.
+
+Portable installation never writes application files to the Windows registry or
+Linux user-application directories. For VLC live tagging, copy
+`VLC-extension/ReelTag.lua` only when desired and remove the old lowercase
+`reeltag.lua` first.
+
+## Windows release signing secrets
+
+GitHub Actions repository secrets named `WINDOWS_SIGNING_CERTIFICATE` and
+`WINDOWS_SIGNING_PASSWORD` are optional inputs to the Windows release workflow.
+If both are present, the build signs and verifies the executable. If both are
+absent, it produces and clearly labels an unsigned portable/source-available
+artifact. If exactly one is present, the build fails instead of silently
+downgrading. These settings do not affect running the source checkout, the Linux
+installer, or a downloaded portable ZIP:
+
+- `WINDOWS_SIGNING_CERTIFICATE` stores a base64-encoded, password-protected
+  PKCS#12/PFX Authenticode certificate containing the ReelTag publisher
+  certificate, its exportable private key, and required chain.
+- `WINDOWS_SIGNING_PASSWORD` stores the PFX password.
+
+GitHub stores these as encrypted repository configuration values that the
+signing workflow can read; they must never be committed to source, copied into
+logs, or printed.
+A publicly trusted distribution requires a public CA code-signing certificate
+issued to the verified ReelTag publisher identity. A non-exportable
+hardware/HSM key is incompatible with the current PFX-based workflow and would
+need a separate managed signing integration. SmartScreen reputation can take
+time even after a valid signature.
+
 ## Portable builds
 
 Build on the target operating system; Linux and Windows packages must be
@@ -181,11 +282,13 @@ Tagged Linux and Windows artifacts are built by
 `.github/workflows/portable-builds.yml` and published by
 `.github/workflows/publish-release.yml` only after a successful direct `v*`
 tag build. CI builds and smoke-tests the Linux and Windows packages on their
-target platforms. Tagged Windows publishing requires the two Authenticode
-secrets documented in [CONTRIBUTING.md](CONTRIBUTING.md). The Linux package is
-built in a Fedora 45 container and targets Fedora 45 or newer. The Linux
-artifact includes the FFmpeg and zlib licenses and FFmpeg source and
-configuration details.
+target platforms. Both archives receive SHA-256 sidecars and a combined
+`SHA256SUMS.txt` manifest; publication verifies those values first. The
+Windows package includes explicit signed or unsigned status. The signing
+secrets documented in [CONTRIBUTING.md](CONTRIBUTING.md) are optional, and a
+partial configuration fails the build. The Linux package is built in a Fedora
+45 container and targets Fedora 45 or newer. The Linux artifact includes the
+FFmpeg and zlib licenses and FFmpeg source and configuration details.
 
 Portable apps store their library in `ReelTagData/`. They can rebase saved USB
 paths after a drive-letter or volume-name change by matching content hashes.
@@ -269,6 +372,13 @@ The database stores paths, SHA-256 hashes, and tags. ReelTag does not copy media
 contents or persist thumbnails. External players and operating systems may
 maintain their own caches.
 
+The exact active database path is also shown in **Data & about**. For a standard
+Linux user install it is `$XDG_DATA_HOME/reeltag/.video-tags.sqlite3` or
+`~/.local/share/reeltag/.video-tags.sqlite3` by default. On Windows, a normal
+non-portable run uses `%APPDATA%\\ReelTag\\`; a portable package instead keeps
+data in its adjacent `ReelTagData/` (or compatible `ReeltagData/`) folder.
+Backups are stored in `backups/` next to the database.
+
 Use **Data & about** to see the application version and exact database path,
 create a backup, restore a `.sqlite3` backup, or open the data folder. Backups
 are saved under `backups/` next to the database. ReelTag creates a pre-migration
@@ -282,12 +392,10 @@ or preserve the original and create a new empty library. Corrupt files and
 SQLite sidecars are renamed rather than silently deleted or overwritten.
 
 On Linux, rerun `install-video-tags.sh` from an updated checkout to update the
-application without changing the database in the XDG data directory. To
-uninstall the installed launcher, remove `~/.local/opt/reeltag`,
-`~/.local/share/applications/reeltag.desktop`, its icon, Desktop shortcut, and
-VLC extension only if present; back up the XDG data directory first if the
-library must be retained. The installer never removes the library during an
-update.
+application without changing the database in the XDG data directory. The
+installer never removes the library during an update. Use
+`uninstall-video-tags.sh` for the supported uninstall command; it preserves the
+library and all backups by design.
 
 ## Project structure
 
@@ -295,6 +403,7 @@ update.
 - `reeltag_core.py` — database, search, relinking, media, and player integration
 - `ReelTag.py` — compatibility launcher for existing scripts
 - `launch-reeltag.sh` — Linux Qt launcher with error notification/logging
+- `uninstall-video-tags.sh` — non-destructive Linux user uninstaller
 - `requirements-qt.txt` — Qt frontend dependency
 - `assets/` — source and platform-specific application icons
 - `integrations/vlc/` — VLC live-tagging extension
@@ -309,7 +418,7 @@ Run the required validation from the repository root:
 ```bash
 python3 -m unittest discover -s tests
 python3 -m py_compile ReelTag.py ReelTagQt.py reeltag_core.py build-portable.py tests/*.py
-bash -n install-video-tags.sh
+bash -n install-video-tags.sh uninstall-video-tags.sh
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for focused contribution, testing, and
