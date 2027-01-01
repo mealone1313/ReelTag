@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -422,6 +423,63 @@ class RelinkSelectedVideoTests(unittest.TestCase):
             self.assertEqual(failed.added, [])
             self.assertIn("insert rejected", failed.errors[0])
             self.assertEqual(ReelTag.get_library_video_count(db), 0)
+
+    def test_atomic_folder_import_rolls_back_on_later_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            folder = root / "videos"
+            folder.mkdir()
+            videos = [folder / "one.mp4", folder / "two.mp4"]
+            for index, video in enumerate(videos):
+                video.write_bytes(f"video {index}".encode())
+            ReelTag.initialize_database(db)
+            original_hash = ReelTag.hash_video_file
+            calls = 0
+
+            def fail_second(path: str, stop: threading.Event) -> str:
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("second file could not be read")
+                return original_hash(path, stop)
+
+            with mock.patch.object(ReelTag, "hash_video_file", side_effect=fail_second):
+                result = ReelTag.scan_folders_for_displaced_videos(
+                    db, [folder], threading.Event(), atomic=True
+                )
+
+            self.assertEqual(result.added, [])
+            self.assertEqual(result.relinked, {})
+            self.assertEqual(len(result.errors), 1)
+            self.assertEqual(ReelTag.get_library_video_count(db), 0)
+
+    def test_atomic_folder_import_hashes_before_locking_the_database(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            db = root / "tags.sqlite3"
+            folder = root / "videos"
+            folder.mkdir()
+            for name in ("one.mp4", "two.mp4"):
+                (folder / name).write_bytes(name.encode())
+            ReelTag.initialize_database(db)
+            original_hash = ReelTag.hash_video_file
+
+            def hash_while_writing(path: str, stop: threading.Event) -> str:
+                with closing(sqlite3.connect(db, timeout=0)) as other:
+                    other.execute("BEGIN IMMEDIATE")
+                    other.rollback()
+                return original_hash(path, stop)
+
+            with mock.patch.object(
+                ReelTag, "hash_video_file", side_effect=hash_while_writing
+            ):
+                result = ReelTag.scan_folders_for_displaced_videos(
+                    db, [folder], threading.Event(), atomic=True
+                )
+
+            self.assertEqual(result.errors, [])
+            self.assertEqual(len(result.added), 2)
 
     def test_scan_does_not_add_changed_or_cancelled_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
