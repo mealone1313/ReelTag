@@ -164,6 +164,7 @@ class QtFrontendSmokeTests(unittest.TestCase):
             unrelated_shortcut = desktop / "Other.desktop"
             unrelated_shortcut.write_text("unrelated", encoding="utf-8")
             native_extension_dir = data_home / "vlc" / "lua" / "extensions"
+            native_extension_dir.mkdir(parents=True, exist_ok=True)
             unrelated_extension = native_extension_dir / "Other.lua"
             unrelated_extension.write_text("-- unrelated\n", encoding="utf-8")
             flatpak_extension = (
