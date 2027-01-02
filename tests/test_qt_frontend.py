@@ -416,6 +416,210 @@ assert details[-1] == "denied folder", details
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_custom_chooser_filters_and_extended_selection(self) -> None:
+        try:
+            from PySide6 import QtCore, QtTest, QtWidgets
+
+            import reeltag_core as ReelTag
+            import ReelTagQt
+        except ImportError as error:
+            self.skipTest(f"PySide6 unavailable: {error}")
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            db_path = Path(temporary_directory) / ".video-tags.sqlite3"
+            chooser_path = Path(temporary_directory) / "chooser"
+            chooser_path.mkdir()
+            for name in ("a.mp4", "b.MOV", "c.mkv", "ignore.txt"):
+                (chooser_path / name).write_bytes(name.encode())
+            executable = chooser_path / "player.bin"
+            executable.write_bytes(b"player")
+            executable.chmod(0o755)
+            (chooser_path / "backup.sqlite3").write_bytes(b"backup")
+
+            def run_test(application: QtWidgets.QApplication) -> int:
+                self.assertNotIn(
+                    "QFileDialog",
+                    Path(ReelTagQt.__file__).read_text(encoding="utf-8"),
+                )
+                window = next(
+                    widget
+                    for widget in application.topLevelWidgets()
+                    if widget.windowTitle() == "ReelTag"
+                )
+                chooser_type = window.chooser_type
+
+                def settle() -> None:
+                    for _ in range(40):
+                        application.processEvents()
+                        QtTest.QTest.qWait(10)
+
+                def names(chooser):
+                    root = chooser.file_view.rootIndex()
+                    return [
+                        str(
+                            chooser.proxy.data(
+                                chooser.proxy.index(row, 0, root),
+                                QtCore.Qt.ItemDataRole.DisplayRole,
+                            )
+                        )
+                        for row in range(chooser.proxy.rowCount(root))
+                    ]
+
+                def index_for(chooser, name):
+                    root = chooser.file_view.rootIndex()
+                    return next(
+                        chooser.proxy.index(row, 0, root)
+                        for row in range(chooser.proxy.rowCount(root))
+                        if chooser.proxy.data(
+                            chooser.proxy.index(row, 0, root),
+                            QtCore.Qt.ItemDataRole.DisplayRole,
+                        )
+                        == name
+                    )
+
+                chooser = chooser_type(
+                    window,
+                    "Choose videos",
+                    chooser_path,
+                    "video",
+                    multiple=True,
+                )
+                chooser.show()
+                settle()
+                self.assertEqual(names(chooser), ["a.mp4", "b.MOV", "c.mkv"])
+
+                chooser.search_edit.setText("b.")
+                settle()
+                self.assertEqual(
+                    names(chooser),
+                    ["b.MOV"],
+                    (
+                        chooser.proxy.query,
+                        chooser.proxy.root_path,
+                        chooser.file_view.rootIndex().isValid(),
+                        chooser.file_model.rowCount(
+                            chooser.file_model.index(chooser.path_edit.text())
+                        ),
+                        chooser.proxy.rowCount(chooser.file_view.rootIndex()),
+                    ),
+                )
+                chooser.search_edit.clear()
+                settle()
+
+                chooser.ascending_button.setChecked(False)
+                settle()
+                self.assertEqual(names(chooser), ["c.mkv", "b.MOV", "a.mp4"])
+                chooser.list_button.click()
+                self.assertEqual(
+                    chooser.file_view.viewMode(),
+                    QtWidgets.QListView.ViewMode.ListMode,
+                )
+                chooser.grid_button.click()
+                self.assertEqual(
+                    chooser.file_view.viewMode(),
+                    QtWidgets.QListView.ViewMode.IconMode,
+                )
+                chooser.ascending_button.setChecked(True)
+                settle()
+
+                def click(name: str, modifier) -> None:
+                    index = index_for(chooser, name)
+                    point = chooser.file_view.visualRect(index).center()
+                    QtTest.QTest.mouseClick(
+                        chooser.file_view.viewport(),
+                        QtCore.Qt.MouseButton.LeftButton,
+                        modifier,
+                        point,
+                    )
+                    application.processEvents()
+
+                no_modifier = QtCore.Qt.KeyboardModifier.NoModifier
+                click("a.mp4", no_modifier)
+                click("c.mkv", QtCore.Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(len(chooser.file_view.selectedIndexes()), 2)
+                click("a.mp4", QtCore.Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(len(chooser.file_view.selectedIndexes()), 1)
+                click("a.mp4", no_modifier)
+                click("c.mkv", QtCore.Qt.KeyboardModifier.ShiftModifier)
+                self.assertEqual(len(chooser.file_view.selectedIndexes()), 3)
+
+                chooser.file_view.setFocus()
+                QtTest.QTest.keyClick(
+                    chooser.file_view,
+                    QtCore.Qt.Key.Key_A,
+                    QtCore.Qt.KeyboardModifier.ControlModifier,
+                )
+                application.processEvents()
+                self.assertEqual(len(chooser.file_view.selectedIndexes()), 3)
+                QtTest.QTest.keyClick(
+                    chooser.file_view,
+                    QtCore.Qt.Key.Key_Return,
+                )
+                application.processEvents()
+                self.assertEqual(
+                    chooser.result(), QtWidgets.QDialog.DialogCode.Accepted
+                )
+                self.assertEqual(
+                    {Path(path).name for path in chooser.selected_paths},
+                    {"a.mp4", "b.MOV", "c.mkv"},
+                )
+                chooser.close()
+                chooser.deleteLater()
+                (chooser_path / "nested-folder").mkdir()
+
+                single_modes = (
+                    ("executable", {"player.bin"}),
+                    ("database", {"backup.sqlite3"}),
+                    ("folder", {"nested-folder"}),
+                )
+                for mode, expected in single_modes:
+                    filtered = chooser_type(
+                        window,
+                        f"Choose {mode}",
+                        chooser_path,
+                        mode,
+                        multiple=False,
+                    )
+                    filtered.show()
+                    settle()
+                    visible = expected
+                    if mode != "folder":
+                        visible = expected | {"nested-folder"}
+                    self.assertEqual(set(names(filtered)), visible)
+                    self.assertEqual(
+                        filtered.file_view.selectionMode(),
+                        QtWidgets.QAbstractItemView.SelectionMode.SingleSelection,
+                    )
+                    filtered.close()
+                    filtered.deleteLater()
+
+                window.task_pool.waitForDone()
+                window.close()
+                window.deleteLater()
+                QtCore.QCoreApplication.sendPostedEvents(
+                    None, QtCore.QEvent.Type.DeferredDelete
+                )
+                application.shutdown()
+                return 0
+
+            with (
+                mock.patch.object(ReelTag, "DB_PATH", db_path),
+                mock.patch.object(ReelTag, "DB_DIR", db_path.parent),
+                mock.patch.object(
+                    ReelTag, "LiveTagBridge", side_effect=OSError("offline")
+                ),
+                mock.patch.object(
+                    ReelTag,
+                    "generate_video_thumbnail",
+                    side_effect=FileNotFoundError("preview unavailable"),
+                ),
+                mock.patch.object(QtWidgets.QApplication, "exec", run_test),
+                mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+                self.assertRaises(SystemExit) as exit_context,
+            ):
+                ReelTagQt.main()
+            self.assertEqual(exit_context.exception.code, 0)
+
     def test_playback_and_relocated_controls_keep_their_actions(self) -> None:
         try:
             from PySide6 import QtCore, QtWidgets
@@ -500,13 +704,14 @@ assert details[-1] == "denied folder", details
                         ),
                     ),
                     mock.patch.object(
-                        QtWidgets.QFileDialog,
-                        "getExistingDirectory",
-                        return_value=str(db_path.parent),
-                    ),
+                        window.chooser_type,
+                        "choose_paths",
+                        return_value=[str(db_path.parent)],
+                    ) as choose_folder,
                 ):
                     add_folder.click()
                 self.assertEqual(scans, [([db_path.parent], "Add video folder", True)])
+                self.assertEqual(choose_folder.call_args.args[3], "folder")
                 ReelTag.remove_videos_from_library(db_path, [str(existing_video)])
                 window.refresh()
                 self.assertIs(window.results_stack.currentWidget(), window.empty_state)
@@ -517,10 +722,12 @@ assert details[-1] == "denied folder", details
                     if button.accessibleName() == "Add videos to library"
                 )
                 with mock.patch.object(
-                    QtWidgets.QFileDialog, "getOpenFileNames", return_value=([], "")
+                    window.chooser_type, "choose_paths", return_value=[]
                 ) as choose_files:
                     empty_add.click()
                 choose_files.assert_called_once()
+                self.assertEqual(choose_files.call_args.args[3], "video")
+                self.assertTrue(choose_files.call_args.kwargs["multiple"])
 
                 window._display_videos([(path, "") for path in videos])
                 selection_model = window.results.selectionModel()
@@ -552,10 +759,25 @@ assert details[-1] == "denied folder", details
                 self.assertIn("selected file could not be read", errors)
 
                 with mock.patch.object(
-                    QtWidgets.QFileDialog, "getOpenFileName", return_value=("", "")
+                    window.chooser_type, "choose_paths", return_value=[]
                 ) as choose_file:
                     button_in(sidebar, "Choose other...").click()
                 choose_file.assert_called_once()
+                self.assertEqual(choose_file.call_args.args[3], "executable")
+
+                with (
+                    mock.patch.object(
+                        window.chooser_type,
+                        "choose_paths",
+                        return_value=[str(db_path.parent)],
+                    ) as choose_relink,
+                    mock.patch.object(window, "_scan_folders_for_videos") as scan_relink,
+                ):
+                    window.relink_videos()
+                self.assertEqual(choose_relink.call_args.args[3], "folder")
+                scan_relink.assert_called_once_with(
+                    [db_path.parent], "Relink videos"
+                )
 
                 with mock.patch.object(
                     ReelTagQt.random, "shuffle", side_effect=list.reverse

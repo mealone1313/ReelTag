@@ -84,6 +84,700 @@ def main() -> None:
                 return f"{prefix},{completed if completed.startswith(' ') else ' ' + completed}"
             return str(completed)
 
+    class ChooserFileModel(QtWidgets.QFileSystemModel):
+        def __init__(self, parent: QtCore.QObject | None = None) -> None:
+            super().__init__(parent)
+            self.thumbnail_icons: dict[str, QtGui.QIcon] = {}
+
+        def data(
+            self,
+            index: QtCore.QModelIndex,
+            role: int = int(QtCore.Qt.ItemDataRole.DisplayRole),
+        ) -> object:
+            if role == int(QtCore.Qt.ItemDataRole.DecorationRole):
+                icon = self.thumbnail_icons.get(self.filePath(index))
+                if icon is not None:
+                    return icon
+            return super().data(index, role)
+
+        def set_thumbnail(self, path: str, data: bytes) -> None:
+            pixmap = QtGui.QPixmap()
+            if not pixmap.loadFromData(data):
+                return
+            self.thumbnail_icons[path] = QtGui.QIcon(
+                pixmap.scaled(
+                    240,
+                    135,
+                    QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                    QtCore.Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            index = self.index(path)
+            if index.isValid():
+                self.dataChanged.emit(
+                    index,
+                    index,
+                    [int(QtCore.Qt.ItemDataRole.DecorationRole)],
+                )
+
+    class ChooserFilterProxy(QtCore.QSortFilterProxyModel):
+        def __init__(self, mode: str, parent: QtCore.QObject | None = None) -> None:
+            super().__init__(parent)
+            self.mode = mode
+            self.query = ""
+            self.sort_field = "name"
+            self.root_path = ""
+            self.setDynamicSortFilter(True)
+
+        def set_query(self, query: str) -> None:
+            self.beginFilterChange()
+            self.query = query.strip().casefold()
+            self.endFilterChange()
+
+        def set_sort_field(self, field: str) -> None:
+            self.sort_field = field
+            self.invalidate()
+
+        def set_root_path(self, path: str) -> None:
+            self.beginFilterChange()
+            self.root_path = str(Path(path).resolve())
+            self.endFilterChange()
+
+        def _source_info(
+            self, index: QtCore.QModelIndex
+        ) -> QtCore.QFileInfo | None:
+            model = self.sourceModel()
+            if not isinstance(model, QtWidgets.QFileSystemModel):
+                return None
+            return model.fileInfo(index)
+
+        def filterAcceptsRow(
+            self, source_row: int, source_parent: QtCore.QModelIndex
+        ) -> bool:
+            model = self.sourceModel()
+            if model is None:
+                return False
+            index = model.index(source_row, 0, source_parent)
+            info = model.fileInfo(index)
+            if (
+                info.isDir()
+                and self.root_path
+                and Path(self.root_path).is_relative_to(info.absoluteFilePath())
+            ):
+                return True
+            if self.query and self.query not in info.fileName().casefold():
+                return False
+            if info.isDir():
+                return True
+            suffix = info.suffix().casefold()
+            if self.mode == "video":
+                return suffix in {"mp4", "mov", "mkv"}
+            if self.mode == "database":
+                return suffix in {"sqlite3", "sqlite", "db"}
+            if self.mode == "executable":
+                return info.isExecutable() or suffix in {
+                    "exe",
+                    "bat",
+                    "cmd",
+                    "sh",
+                    "appimage",
+                }
+            return False
+
+        def lessThan(
+            self, left: QtCore.QModelIndex, right: QtCore.QModelIndex
+        ) -> bool:
+            left_info = self._source_info(left)
+            right_info = self._source_info(right)
+            if left_info is None or right_info is None:
+                return super().lessThan(left, right)
+            if left_info.isDir() != right_info.isDir():
+                if self.sortOrder() == QtCore.Qt.SortOrder.DescendingOrder:
+                    return not left_info.isDir()
+                return left_info.isDir()
+            if self.sort_field == "size":
+                result = left_info.size() < right_info.size()
+            elif self.sort_field == "modified":
+                result = (
+                    left_info.lastModified().toSecsSinceEpoch()
+                    < right_info.lastModified().toSecsSinceEpoch()
+                )
+            elif self.sort_field == "type":
+                result = (
+                    left_info.suffix().casefold()
+                    < right_info.suffix().casefold()
+                )
+            else:
+                result = left_info.fileName().casefold() < right_info.fileName().casefold()
+            if result is False and self.sort_field == "name":
+                return left_info.fileName().casefold() == (
+                    right_info.fileName().casefold()
+                ) and left_info.fileName() < right_info.fileName()
+            return result
+
+    class ChooserListView(QtWidgets.QListView):
+        activation_requested = QtCore.Signal()
+
+        def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+            if event.key() in {
+                QtCore.Qt.Key.Key_Return,
+                QtCore.Qt.Key.Key_Enter,
+            }:
+                self.activation_requested.emit()
+                event.accept()
+                return
+            super().keyPressEvent(event)
+
+    class ReelTagChooser(QtWidgets.QDialog):
+        def __init__(
+            self,
+            parent: QtWidgets.QWidget | None,
+            title: str,
+            initial_directory: Path,
+            mode: str,
+            multiple: bool,
+        ) -> None:
+            super().__init__(parent)
+            self.mode = mode
+            self.multiple = multiple
+            self.selected_paths: list[str] = []
+            self.history: list[str] = []
+            self.history_index = -1
+            self.thumbnail_tasks: list[BackgroundTask] = []
+            self.setWindowTitle(title)
+            self.setModal(True)
+            self.resize(1120, 760)
+            self.setObjectName("reelTagChooser")
+
+            self.file_model = ChooserFileModel(self)
+            self.file_model.setResolveSymlinks(True)
+            self.file_model.setIconProvider(QtWidgets.QFileIconProvider())
+            self.proxy = ChooserFilterProxy(mode, self)
+            self.proxy.setSourceModel(self.file_model)
+
+            self.location_list = QtWidgets.QListWidget()
+            self.location_list.setObjectName("chooserLocations")
+            self.location_list.setAccessibleName("Locations")
+            self.location_list.setSelectionMode(
+                QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+            )
+            self.location_list.itemActivated.connect(self._activate_location)
+
+            self.path_edit = QtWidgets.QLineEdit()
+            self.path_edit.setAccessibleName("Current folder path")
+            self.path_edit.setPlaceholderText("Current folder")
+            self.path_edit.returnPressed.connect(
+                lambda: self.navigate_to(Path(self.path_edit.text()), record=True)
+            )
+            self.search_edit = QtWidgets.QLineEdit()
+            self.search_edit.setAccessibleName("Search this folder")
+            self.search_edit.setPlaceholderText("Search this folder")
+            self.search_edit.textChanged.connect(self._search_changed)
+
+            self.back_button = self._icon_button(
+                QtWidgets.QStyle.StandardPixmap.SP_ArrowBack, "Go back"
+            )
+            self.forward_button = self._icon_button(
+                QtWidgets.QStyle.StandardPixmap.SP_ArrowForward, "Go forward"
+            )
+            self.up_button = self._icon_button(
+                QtWidgets.QStyle.StandardPixmap.SP_ArrowUp, "Go to parent folder"
+            )
+            self.back_button.clicked.connect(self.go_back)
+            self.forward_button.clicked.connect(self.go_forward)
+            self.up_button.clicked.connect(self.go_up)
+
+            self.sort_picker = QtWidgets.QComboBox()
+            self.sort_picker.addItems(["Name", "Modified", "Size", "Type"])
+            self.sort_picker.currentTextChanged.connect(self._change_sort)
+            self.ascending_button = QtWidgets.QCheckBox("Ascending")
+            self.ascending_button.setChecked(True)
+            self.ascending_button.toggled.connect(self._change_sort_order)
+            self.hidden_button = QtWidgets.QCheckBox("Hidden files")
+            self.hidden_button.toggled.connect(self._set_hidden_files)
+            self.grid_button = QtWidgets.QPushButton("Grid")
+            self.list_button = QtWidgets.QPushButton("List")
+            self.grid_button.setCheckable(True)
+            self.list_button.setCheckable(True)
+            view_group = QtWidgets.QButtonGroup(self)
+            view_group.addButton(self.grid_button)
+            view_group.addButton(self.list_button)
+            view_group.setExclusive(True)
+            self.grid_button.setChecked(True)
+            self.grid_button.clicked.connect(lambda: self.set_view("grid"))
+            self.list_button.clicked.connect(lambda: self.set_view("list"))
+
+            toolbar = QtWidgets.QHBoxLayout()
+            toolbar.setContentsMargins(0, 0, 0, 0)
+            toolbar.addWidget(self.back_button)
+            toolbar.addWidget(self.forward_button)
+            toolbar.addWidget(self.path_edit, 1)
+            toolbar.addWidget(self.up_button)
+            toolbar.addWidget(self.search_edit)
+
+            controls = QtWidgets.QHBoxLayout()
+            controls.setContentsMargins(0, 0, 0, 0)
+            controls.addWidget(self.grid_button)
+            controls.addWidget(self.list_button)
+            controls.addStretch()
+            controls.addWidget(QtWidgets.QLabel("Sort"))
+            controls.addWidget(self.sort_picker)
+            controls.addWidget(self.ascending_button)
+            controls.addWidget(self.hidden_button)
+
+            self.file_view = ChooserListView()
+            self.file_view.setObjectName("chooserFiles")
+            self.file_view.setAccessibleName(self._view_accessible_name())
+            self.file_view.setModel(self.proxy)
+            self.file_view.setSelectionMode(
+                QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
+                if multiple
+                else QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+            )
+            self.file_view.setEditTriggers(
+                QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers
+            )
+            self.file_view.setTextElideMode(
+                QtCore.Qt.TextElideMode.ElideMiddle
+            )
+            self.file_view.doubleClicked.connect(self._activate_item)
+            self.file_view.activation_requested.connect(self.open_selected)
+            self.file_view.selectionModel().selectionChanged.connect(
+                self._selection_changed
+            )
+            self.set_view("grid")
+
+            self.selection_label = QtWidgets.QLabel(self._selection_text())
+            self.selection_label.setObjectName("chooserSelection")
+            self.open_button = QtWidgets.QPushButton(
+                "Choose folder" if mode == "folder" else "Open"
+            )
+            self.open_button.setProperty("primary", True)
+            self.open_button.clicked.connect(self.open_selected)
+            cancel_button = QtWidgets.QPushButton("Cancel")
+            cancel_button.clicked.connect(self.reject)
+
+            footer = QtWidgets.QHBoxLayout()
+            footer.addWidget(self.selection_label, 1)
+            footer.addWidget(cancel_button)
+            footer.addWidget(self.open_button)
+
+            main = QtWidgets.QWidget()
+            main_layout = QtWidgets.QVBoxLayout(main)
+            main_layout.setContentsMargins(14, 14, 14, 14)
+            main_layout.setSpacing(10)
+            main_layout.addLayout(toolbar)
+            main_layout.addLayout(controls)
+            main_layout.addWidget(self.file_view, 1)
+            main_layout.addLayout(footer)
+
+            shell = QtWidgets.QHBoxLayout(self)
+            shell.setContentsMargins(0, 0, 0, 0)
+            shell.setSpacing(0)
+            shell.addWidget(self.location_list)
+            shell.addWidget(main, 1)
+
+            self._populate_locations()
+            self._configure_shortcuts()
+            self._apply_theme()
+            self._set_hidden_files(False)
+            self._selection_changed()
+            self.navigate_to(initial_directory, record=True)
+            self.file_model.directoryLoaded.connect(self._load_visible_thumbnails)
+            self.file_view.setFocus()
+
+        def _icon_button(
+            self, icon: QtWidgets.QStyle.StandardPixmap, label: str
+        ) -> QtWidgets.QPushButton:
+            button = QtWidgets.QPushButton()
+            button.setIcon(
+                self.style().standardIcon(icon)
+            )
+            button.setAccessibleName(label)
+            button.setToolTip(label)
+            return button
+
+        def _view_accessible_name(self) -> str:
+            if self.mode == "video":
+                return "Video files"
+            if self.mode == "executable":
+                return "Executable files"
+            if self.mode == "database":
+                return "ReelTag database backups"
+            return "Folders"
+
+        def _selection_text(self) -> str:
+            if self.mode == "video":
+                return "Select videos. Ctrl+click toggles; Shift+click selects a range."
+            if self.mode == "folder":
+                return "Select a folder or open the current folder."
+            return "Select one file."
+
+        def _populate_locations(self) -> None:
+            standard_locations = (
+                ("Home", QtCore.QStandardPaths.StandardLocation.HomeLocation),
+                ("Desktop", QtCore.QStandardPaths.StandardLocation.DesktopLocation),
+                (
+                    "Documents",
+                    QtCore.QStandardPaths.StandardLocation.DocumentsLocation,
+                ),
+                ("Downloads", QtCore.QStandardPaths.StandardLocation.DownloadLocation),
+                ("Music", QtCore.QStandardPaths.StandardLocation.MusicLocation),
+                (
+                    "Pictures",
+                    QtCore.QStandardPaths.StandardLocation.PicturesLocation,
+                ),
+                ("Videos", QtCore.QStandardPaths.StandardLocation.MoviesLocation),
+            )
+            seen: set[str] = set()
+            for label, location in standard_locations:
+                paths = QtCore.QStandardPaths.standardLocations(location)
+                if not paths:
+                    continue
+                path = Path(paths[0]).expanduser()
+                key = str(path)
+                if path.exists() and key not in seen:
+                    item = QtWidgets.QListWidgetItem(label)
+                    item.setData(QtCore.Qt.ItemDataRole.UserRole, key)
+                    self.location_list.addItem(item)
+                    seen.add(key)
+            root = QtCore.QDir.rootPath()
+            if root and root not in seen:
+                item = QtWidgets.QListWidgetItem("Computer")
+                item.setData(QtCore.Qt.ItemDataRole.UserRole, root)
+                self.location_list.addItem(item)
+                seen.add(root)
+            for volume in QtCore.QStorageInfo.mountedVolumes():
+                if not volume.isValid() or not volume.isReady():
+                    continue
+                path = volume.rootPath()
+                if path in seen:
+                    continue
+                label = volume.displayName() or Path(path).name or path
+                item = QtWidgets.QListWidgetItem(str(label))
+                item.setData(QtCore.Qt.ItemDataRole.UserRole, path)
+                self.location_list.addItem(item)
+                seen.add(path)
+            self.location_list.setFixedWidth(190)
+
+        def _activate_location(self, item: QtWidgets.QListWidgetItem) -> None:
+            path = item.data(QtCore.Qt.ItemDataRole.UserRole)
+            if isinstance(path, str):
+                self.navigate_to(Path(path), record=True)
+
+        def _search_changed(self, query: str) -> None:
+            self.proxy.set_query(query)
+            source_index = self.file_model.index(self.path_edit.text())
+            self.file_view.setRootIndex(self.proxy.mapFromSource(source_index))
+
+        def _configure_shortcuts(self) -> None:
+            if self.multiple:
+                select_all = QtGui.QShortcut(
+                    QtGui.QKeySequence.StandardKey.SelectAll, self
+                )
+                select_all.setContext(
+                    QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut
+                )
+                select_all.activated.connect(self.file_view.selectAll)
+            for key, action in (
+                (QtGui.QKeySequence.StandardKey.Open, self.open_selected),
+                (QtGui.QKeySequence(QtCore.Qt.Key.Key_Return), self.open_selected),
+                (QtGui.QKeySequence(QtCore.Qt.Key.Key_Enter), self.open_selected),
+            ):
+                shortcut = QtGui.QShortcut(key, self.file_view)
+                shortcut.setContext(
+                    QtCore.Qt.ShortcutContext.WidgetShortcut
+                )
+                shortcut.activated.connect(action)
+            go_back = QtGui.QShortcut(
+                QtGui.QKeySequence("Alt+Left"), self
+            )
+            go_back.activated.connect(self.go_back)
+            go_forward = QtGui.QShortcut(
+                QtGui.QKeySequence("Alt+Right"), self
+            )
+            go_forward.activated.connect(self.go_forward)
+
+        def navigate_to(self, directory: Path, record: bool) -> None:
+            path = directory.expanduser().resolve()
+            if not path.is_dir():
+                self.selection_label.setText(f"Folder not found: {path}")
+                return
+            path_text = str(path)
+            source_index = self.file_model.setRootPath(path_text)
+            self.proxy.set_root_path(path_text)
+            self.file_view.setRootIndex(self.proxy.mapFromSource(source_index))
+            self.path_edit.setText(path_text)
+            if record:
+                self.history = self.history[: self.history_index + 1]
+                if not self.history or self.history[-1] != path_text:
+                    self.history.append(path_text)
+                self.history_index = len(self.history) - 1
+            self.back_button.setEnabled(self.history_index > 0)
+            self.forward_button.setEnabled(
+                0 <= self.history_index < len(self.history) - 1
+            )
+            self.search_edit.clear()
+            self.file_view.clearSelection()
+            self._load_visible_thumbnails(path_text)
+
+        def go_back(self) -> None:
+            if self.history_index > 0:
+                self.history_index -= 1
+                self.navigate_to(Path(self.history[self.history_index]), record=False)
+
+        def go_forward(self) -> None:
+            if self.history_index < len(self.history) - 1:
+                self.history_index += 1
+                self.navigate_to(Path(self.history[self.history_index]), record=False)
+
+        def go_up(self) -> None:
+            parent = Path(self.path_edit.text()).parent
+            self.navigate_to(parent, record=True)
+
+        def set_view(self, view: str) -> None:
+            if view == "list":
+                self.file_view.setViewMode(QtWidgets.QListView.ViewMode.ListMode)
+                self.file_view.setFlow(QtWidgets.QListView.Flow.TopToBottom)
+                self.file_view.setWrapping(False)
+                self.file_view.setIconSize(QtCore.QSize(48, 30))
+                self.file_view.setSpacing(4)
+                self.file_view.setGridSize(QtCore.QSize())
+            else:
+                self.file_view.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
+                self.file_view.setFlow(QtWidgets.QListView.Flow.LeftToRight)
+                self.file_view.setWrapping(True)
+                self.file_view.setIconSize(QtCore.QSize(160, 96))
+                self.file_view.setGridSize(QtCore.QSize(182, 138))
+                self.file_view.setSpacing(8)
+
+        def _set_hidden_files(self, enabled: bool) -> None:
+            filters = (
+                QtCore.QDir.Filter.AllDirs
+                | QtCore.QDir.Filter.Files
+                | QtCore.QDir.Filter.NoDotAndDotDot
+            )
+            if enabled:
+                filters |= (
+                    QtCore.QDir.Filter.Hidden | QtCore.QDir.Filter.System
+                )
+            self.file_model.setFilter(filters)
+
+        def _change_sort(self, label: str) -> None:
+            self.proxy.set_sort_field(label.casefold())
+            self._change_sort_order(self.ascending_button.isChecked())
+
+        def _change_sort_order(self, ascending: bool) -> None:
+            self.proxy.sort(
+                0,
+                QtCore.Qt.SortOrder.AscendingOrder
+                if ascending
+                else QtCore.Qt.SortOrder.DescendingOrder,
+            )
+
+        def _source_index(
+            self, proxy_index: QtCore.QModelIndex
+        ) -> QtCore.QModelIndex:
+            return self.proxy.mapToSource(proxy_index)
+
+        def _activate_item(self, index: QtCore.QModelIndex) -> None:
+            source_index = self._source_index(index)
+            if self.file_model.isDir(source_index):
+                self.navigate_to(Path(self.file_model.filePath(source_index)), True)
+            else:
+                self.open_selected()
+
+        def _selected_indexes(self) -> list[QtCore.QModelIndex]:
+            return self.file_view.selectionModel().selectedRows()
+
+        def _selection_changed(self, *_args: object) -> None:
+            indexes = self._selected_indexes()
+            files = []
+            folders = []
+            for index in indexes:
+                source_index = self._source_index(index)
+                path = self.file_model.filePath(source_index)
+                if self.file_model.isDir(source_index):
+                    folders.append(path)
+                else:
+                    files.append(path)
+            if self.mode == "folder":
+                count = len(folders)
+                self.open_button.setEnabled(True)
+                self.selection_label.setText(
+                    f"{count} folder selected"
+                    if count == 1
+                    else "Open the current folder"
+                )
+            else:
+                count = len(files)
+                self.open_button.setEnabled(count > 0)
+                self.selection_label.setText(
+                    f"{count} file{'s' if count != 1 else ''} selected"
+                    if count
+                    else self._selection_text()
+                )
+
+        def open_selected(self) -> None:
+            indexes = self._selected_indexes()
+            selected = [
+                self.file_model.filePath(self._source_index(index))
+                for index in indexes
+            ]
+            if self.mode == "folder":
+                folders = [
+                    path
+                    for path in selected
+                    if Path(path).is_dir()
+                ]
+                self.selected_paths = folders[:1] if folders else [self.path_edit.text()]
+            else:
+                self.selected_paths = [
+                    path for path in selected if Path(path).is_file()
+                ]
+                if not self.multiple:
+                    self.selected_paths = self.selected_paths[:1]
+                if not self.selected_paths:
+                    if len(indexes) == 1:
+                        source_index = self._source_index(indexes[0])
+                        if self.file_model.isDir(source_index):
+                            self.navigate_to(
+                                Path(self.file_model.filePath(source_index)),
+                                True,
+                            )
+                    return
+            self.accept()
+
+        def _load_visible_thumbnails(self, directory: str) -> None:
+            if self.mode != "video":
+                return
+            source_index = self.file_model.index(directory)
+            child_count = min(self.file_model.rowCount(source_index), 32)
+            for row in range(child_count):
+                index = self.file_model.index(row, 0, source_index)
+                if self.file_model.isDir(index):
+                    continue
+                path = self.file_model.filePath(index)
+                if (
+                    Path(path).suffix.casefold() not in {".mp4", ".mov", ".mkv"}
+                    or path in self.file_model.thumbnail_icons
+                ):
+                    continue
+                task = BackgroundTask(ReelTag.generate_video_thumbnail, path)
+                task.signals.finished.connect(
+                    lambda data, file_path=path: self.file_model.set_thumbnail(
+                        file_path, bytes(data)
+                    )
+                )
+                task.signals.failed.connect(
+                    lambda _message: None
+                )
+                self.thumbnail_tasks.append(task)
+                QtCore.QThreadPool.globalInstance().start(task)
+
+        def _apply_theme(self) -> None:
+            dark_mode = bool(getattr(self.parent(), "dark_mode", False))
+            if dark_mode:
+                background = "#000510"
+                panel = "#121725"
+                raised = "#1C2232"
+                line = "#2A5067"
+                text = "#D8F4FF"
+                muted = "#8FB3C5"
+                accent = "#FF1493"
+                selection = "#123D5B"
+            else:
+                background = "#0B0B0C"
+                panel = "#16191D"
+                raised = "#23272F"
+                line = "#343942"
+                text = "#F2F0EA"
+                muted = "#A6AAB0"
+                accent = "#C22E2E"
+                selection = "#28394A"
+            self.setStyleSheet(
+                f"""
+                QDialog#reelTagChooser, QListView, QListWidget {{
+                    background: {background};
+                    color: {text};
+                }}
+                QListWidget#chooserLocations {{
+                    border-right: 1px solid {line};
+                    padding: 10px 8px;
+                    font-size: 12pt;
+                }}
+                QListWidget#chooserLocations::item {{
+                    min-height: 34px;
+                    padding: 5px 10px;
+                    border-radius: 4px;
+                }}
+                QListWidget#chooserLocations::item:selected {{
+                    background: {selection};
+                }}
+                QListView#chooserFiles {{
+                    background: {panel};
+                    border: 1px solid {line};
+                    padding: 12px;
+                    selection-background-color: {selection};
+                    selection-color: {text};
+                }}
+                QListView#chooserFiles::item {{
+                    padding: 7px;
+                    border: 1px solid transparent;
+                    border-radius: 5px;
+                }}
+                QListView#chooserFiles::item:selected {{
+                    border-color: {accent};
+                }}
+                QLineEdit, QComboBox {{
+                    min-height: 34px;
+                    padding: 0 10px;
+                    border: 1px solid {line};
+                    border-radius: 4px;
+                    background: {raised};
+                    color: {text};
+                    selection-background-color: {selection};
+                }}
+                QPushButton {{
+                    min-height: 34px;
+                    padding: 0 12px;
+                    border: 1px solid {line};
+                    border-radius: 4px;
+                    background: {raised};
+                    color: {text};
+                    font-weight: 600;
+                }}
+                QPushButton:hover {{
+                    border-color: #4EA8DE;
+                }}
+                QPushButton:checked, QPushButton[primary="true"] {{
+                    border-color: {accent};
+                    background: {accent};
+                    color: white;
+                }}
+                QCheckBox, QLabel {{
+                    color: {muted};
+                }}
+                QLabel#chooserSelection {{
+                    font-weight: 600;
+                }}
+                """
+            )
+
+        @classmethod
+        def choose_paths(
+            cls,
+            parent: QtWidgets.QWidget | None,
+            title: str,
+            initial_directory: Path,
+            mode: str,
+            multiple: bool = False,
+        ) -> list[str]:
+            chooser = cls(parent, title, initial_directory, mode, multiple)
+            if chooser.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+                return chooser.selected_paths
+            return []
+
     def _open_data_directory(db_path: Path) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(db_path.parent)))
@@ -92,13 +786,13 @@ def main() -> None:
         initial = ReelTag.database_backup_directory(db_path)
         if not initial.is_dir():
             initial = db_path.parent
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        paths = ReelTagChooser.choose_paths(
             parent,
             "Choose a ReelTag database backup",
-            str(initial),
-            "SQLite databases (*.sqlite3);;All files (*)",
+            initial,
+            "database",
         )
-        return Path(path) if path else None
+        return Path(paths[0]) if paths else None
 
     def _show_database_recovery(
         db_path: Path,
@@ -204,6 +898,7 @@ def main() -> None:
             self._closing = threading.Event()
             self.runtime_stop = threading.Event()
             self.refresh_requested.connect(self.refresh)
+            self.chooser_type = ReelTagChooser
             self._build_ui()
             self._apply_theme()
             self.refresh()
@@ -1030,11 +1725,12 @@ def main() -> None:
             self.results.clearSelection()
 
         def add_videos(self) -> None:
-            paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            paths = self.chooser_type.choose_paths(
                 self,
                 "Choose videos to add to your library",
-                str(Path.home()),
-                "Videos (*.mp4 *.mov *.mkv *.MP4 *.MOV *.MKV)",
+                Path.home(),
+                "video",
+                multiple=True,
             )
             if not paths:
                 return
@@ -1216,9 +1912,13 @@ def main() -> None:
                 self._show_error("Could not remove videos", str(error))
 
         def choose_player(self) -> None:
-            path, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self, "Choose a media player executable"
+            paths = self.chooser_type.choose_paths(
+                self,
+                "Choose a media player executable",
+                Path.home(),
+                "executable",
             )
+            path = paths[0] if paths else ""
             if not path:
                 return
             if not Path(path).is_file() or not os.access(path, os.X_OK):
@@ -1359,20 +2059,26 @@ def main() -> None:
             menu.exec(self.results.viewport().mapToGlobal(point))
 
         def add_folder(self) -> None:
-            folder = QtWidgets.QFileDialog.getExistingDirectory(
-                self, "Choose a folder to add recursively"
+            folders = self.chooser_type.choose_paths(
+                self,
+                "Choose a folder to add recursively",
+                Path.home(),
+                "folder",
             )
-            if folder:
+            if folders:
                 self._scan_folders_for_videos(
-                    [Path(folder)], "Add video folder", atomic=True
+                    [Path(folders[0])], "Add video folder", atomic=True
                 )
 
         def relink_videos(self) -> None:
-            folder = QtWidgets.QFileDialog.getExistingDirectory(
-                self, "Choose a folder to scan"
+            folders = self.chooser_type.choose_paths(
+                self,
+                "Choose a folder to scan",
+                Path.home(),
+                "folder",
             )
-            if folder:
-                self._scan_folders_for_videos([Path(folder)], "Relink videos")
+            if folders:
+                self._scan_folders_for_videos([Path(folders[0])], "Relink videos")
 
         def _scan_folders_for_videos(
             self, folders: list[Path], title: str, atomic: bool = False

@@ -11,6 +11,10 @@ use the top switcher or `Alt+1` / `Alt+3` to revisit them.
 An offscreen capture of the selected native Qt layout is archived at
 `screenshots/alt-2-cut-list.png`. It uses synthetic filenames only.
 
+The themed production file chooser is captured at
+`screenshots/custom-file-chooser.png`. Its file names and thumbnails are
+synthetic and do not represent any user library.
+
 ## Launch
 
 From the repository root:

@@ -150,6 +150,14 @@ import/removal, playback, running-playlist integration, folder relinking,
 themes, and VLC live tagging. Right-clicking one or more result rows and
 choosing **Play selected** plays all currently selected videos.
 
+Every file or folder prompt uses the same themed ReelTag chooser, with a
+locations sidebar, editable path, folder navigation, search, grid/list views,
+sorting, and a large-thumbnail video view. Add videos supports extended
+selection: click selects one, Ctrl+click toggles individual files, Shift+click
+selects a contiguous range, Ctrl+A selects all, and Enter opens the selection.
+Executable, database-backup, and folder actions use the same interface with
+single, context-appropriate filtering.
+
 The main window uses the compact **Library queue** layout: a narrow navigation
 rail, a searchable results table with bulk actions, and a persistent video
 inspector for playback and quick tagging. Search and selection remain in the
