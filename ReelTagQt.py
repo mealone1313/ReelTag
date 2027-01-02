@@ -219,70 +219,47 @@ def main() -> None:
             shell.setContentsMargins(0, 0, 0, 0)
             shell.setSpacing(0)
 
-            sidebar = QtWidgets.QFrame()
-            sidebar.setObjectName("sidebar")
-            sidebar.setFixedWidth(350)
-            sidebar_layout = QtWidgets.QVBoxLayout(sidebar)
-            sidebar_layout.setContentsMargins(16, 24, 16, 16)
-            brand = QtWidgets.QLabel("RT  ReelTag")
-            brand.setObjectName("brand")
-            sidebar_layout.addWidget(brand)
-            sidebar_layout.addSpacing(16)
+            rail = QtWidgets.QFrame()
+            rail.setObjectName("workspaceRail")
+            rail.setFixedWidth(92)
+            rail_layout = QtWidgets.QVBoxLayout(rail)
+            rail_layout.setContentsMargins(10, 18, 10, 14)
+            rail_layout.setSpacing(6)
+            rail_brand = QtWidgets.QLabel("RT")
+            rail_brand.setObjectName("railBrand")
+            rail_brand.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            rail_layout.addWidget(rail_brand)
+            rail_layout.addSpacing(12)
             for label, action in (
                 ("Library", self.clear_search),
                 ("Add videos", self.add_videos),
                 ("Add folder", self.add_folder),
-                ("Data & about", self.show_data_and_about),
                 ("Tags", lambda: self.tag_entry.setFocus()),
                 ("Play all", self.play_results),
-                ("Relink videos", self.relink_videos),
+                ("Relink", self.relink_videos),
+                ("About", self.show_data_and_about),
             ):
                 button = QtWidgets.QPushButton(label)
-                button.setProperty("navigation", True)
+                button.setProperty("railAction", True)
                 button.clicked.connect(action)
-                sidebar_layout.addWidget(button)
-            sidebar_layout.addSpacing(16)
-            sidebar_layout.addWidget(QtWidgets.QLabel("Media player:"))
-            player_row = QtWidgets.QHBoxLayout()
-            self.player_picker = QtWidgets.QComboBox()
-            self.player_picker.addItems(list(self.player_by_label))
-            self.player_picker.setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.Ignored,
-                QtWidgets.QSizePolicy.Policy.Fixed,
-            )
-            player_row.addWidget(self.player_picker, 1)
-            choose_player = QtWidgets.QPushButton("Choose other...")
-            choose_player.setProperty("sidebarAction", True)
-            choose_player.clicked.connect(self.choose_player)
-            player_row.addWidget(choose_player)
-            sidebar_layout.addLayout(player_row)
-            playback_row = QtWidgets.QHBoxLayout()
-            for label, action in (
-                ("Play all", self.play_results),
-                ("Add to playlist", self.add_results_to_playlist),
-            ):
-                button = QtWidgets.QPushButton(label)
-                button.setProperty("sidebarAction", True)
-                button.clicked.connect(action)
-                playback_row.addWidget(button)
-            sidebar_layout.addLayout(playback_row)
-            sidebar_layout.addStretch()
-            self.library_label = QtWidgets.QLabel("Library: 0 videos")
+                rail_layout.addWidget(button)
+            rail_layout.addStretch()
+            self.library_label = QtWidgets.QLabel("0 videos")
             self.library_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             self.library_label.setObjectName("libraryCount")
-            sidebar_layout.addWidget(self.library_label)
-            shell.addWidget(sidebar)
+            rail_layout.addWidget(self.library_label)
+            shell.addWidget(rail)
 
-            main = QtWidgets.QWidget()
-            main_layout = QtWidgets.QVBoxLayout(main)
-            main_layout.setContentsMargins(28, 24, 28, 18)
-            main_layout.setSpacing(12)
+            workspace = QtWidgets.QWidget()
+            workspace_layout = QtWidgets.QVBoxLayout(workspace)
+            workspace_layout.setContentsMargins(20, 18, 20, 14)
+            workspace_layout.setSpacing(10)
             header = QtWidgets.QHBoxLayout()
             heading = QtWidgets.QVBoxLayout()
-            title = QtWidgets.QLabel("Your video library")
+            title = QtWidgets.QLabel("Library queue")
             title.setObjectName("pageTitle")
             subtitle = QtWidgets.QLabel(
-                "Search, organize, and play your tagged videos."
+                "Search, select, tag, and play without leaving the results."
             )
             subtitle.setObjectName("muted")
             heading.addWidget(title)
@@ -292,18 +269,18 @@ def main() -> None:
             add_button.setProperty("primary", True)
             add_button.clicked.connect(self.add_videos)
             header.addWidget(add_button)
-            main_layout.addLayout(header)
+            workspace_layout.addLayout(header)
 
-            search_card = self._card()
-            search_layout = QtWidgets.QGridLayout(search_card)
-            search_heading = QtWidgets.QLabel("Find videos")
-            search_heading.setObjectName("sectionTitle")
-            search_layout.addWidget(search_heading, 0, 0, 1, 4)
+            search_bar = QtWidgets.QFrame()
+            search_bar.setObjectName("searchBar")
+            search_layout = QtWidgets.QHBoxLayout(search_bar)
+            search_layout.setContentsMargins(10, 8, 10, 8)
+            search_layout.setSpacing(8)
             self.category_picker = QtWidgets.QComboBox()
             self.category_picker.addItem("All categories")
             self.category_picker.currentTextChanged.connect(self.refresh)
             self.search_entry = QtWidgets.QLineEdit()
-            self.search_entry.setPlaceholderText("Search tags")
+            self.search_entry.setPlaceholderText("Search tags or filenames")
             self.search_entry.setAccessibleName("Search tags")
             self.search_entry.returnPressed.connect(self.search)
             search_button = QtWidgets.QPushButton("Search")
@@ -311,62 +288,19 @@ def main() -> None:
             search_button.clicked.connect(self.search)
             clear_button = QtWidgets.QPushButton("Clear")
             clear_button.clicked.connect(self.clear_search)
-            search_layout.addWidget(QtWidgets.QLabel("Category"), 1, 0)
-            search_layout.addWidget(self.category_picker, 1, 1)
-            search_layout.addWidget(self.search_entry, 1, 2)
-            search_layout.addWidget(search_button, 1, 3)
-            search_layout.addWidget(clear_button, 1, 4)
-            search_layout.setColumnStretch(2, 1)
-            help_text = QtWidgets.QLabel(
-                "Separate tags with commas for any match; use AND to require all tags."
-            )
-            help_text.setObjectName("muted")
-            search_layout.addWidget(help_text, 2, 0, 1, 5)
-            main_layout.addWidget(search_card)
+            search_layout.addWidget(self.search_entry, 1)
+            search_layout.addWidget(self.category_picker)
+            search_layout.addWidget(search_button)
+            search_layout.addWidget(clear_button)
+            workspace_layout.addWidget(search_bar)
 
-            tagging_card = self._card()
-            tagging_layout = QtWidgets.QVBoxLayout(tagging_card)
-            tagging_header = QtWidgets.QHBoxLayout()
-            tagging_heading = QtWidgets.QLabel("Quick tagging")
-            tagging_heading.setObjectName("sectionTitle")
-            tagging_header.addWidget(tagging_heading)
-            self.selection_badge = QtWidgets.QLabel("No selection")
-            self.selection_badge.setObjectName("warningBadge")
-            tagging_header.addStretch()
-            tagging_header.addWidget(self.selection_badge)
-            tagging_layout.addLayout(tagging_header)
-            self.current_video_label = QtWidgets.QLabel("Current video: none")
-            self.current_video_label.setObjectName("muted")
-            tagging_layout.addWidget(self.current_video_label)
-            tag_actions = QtWidgets.QHBoxLayout()
-            self.tag_entry = QtWidgets.QLineEdit()
-            self.tag_entry.setPlaceholderText("Enter comma-separated tags")
-            self.tag_entry.setAccessibleName("Comma-separated tags")
-            self.tag_entry.returnPressed.connect(self.add_tags_to_selected)
-            self.tag_model = QtCore.QStringListModel(self)
-            self.tag_completer = TagCompleter(self.tag_model, self.tag_entry)
-            self.tag_completer.setCaseSensitivity(
-                QtCore.Qt.CaseSensitivity.CaseInsensitive
-            )
-            self.tag_completer.setCompletionMode(
-                QtWidgets.QCompleter.CompletionMode.PopupCompletion
-            )
-            self.tag_completer.setFilterMode(QtCore.Qt.MatchFlag.MatchContains)
-            self.tag_entry.setCompleter(self.tag_completer)
-            tag_actions.addWidget(self.tag_entry, 1)
-            self.tag_action_button = QtWidgets.QPushButton("Tag actions")
-            tag_menu = QtWidgets.QMenu(self.tag_action_button)
-            tag_menu.addAction("Add tags", self.add_tags_to_selected)
-            tag_menu.addAction("Remove tags", self.remove_tags_from_selected)
-            tag_menu.addAction("Edit video tags", self.edit_video_tags)
-            self.tag_action_button.setMenu(tag_menu)
-            tag_actions.addWidget(self.tag_action_button)
-            tagging_layout.addLayout(tag_actions)
-            main_layout.addWidget(tagging_card)
-
-            results_card = self._card()
+            results_card = QtWidgets.QFrame()
+            results_card.setObjectName("resultsWorkspace")
             results_layout = QtWidgets.QVBoxLayout(results_card)
+            results_layout.setContentsMargins(0, 0, 0, 0)
+            results_layout.setSpacing(0)
             results_header = QtWidgets.QHBoxLayout()
+            results_header.setContentsMargins(12, 10, 12, 10)
             results_heading = QtWidgets.QLabel("Search results")
             results_heading.setObjectName("sectionTitle")
             results_header.addWidget(results_heading)
@@ -374,11 +308,13 @@ def main() -> None:
             self.results_summary = QtWidgets.QLabel("Results: 0 videos")
             self.results_summary.setObjectName("muted")
             results_header.addWidget(self.results_summary)
+            results_header.addSpacing(14)
             self.runtime_summary = QtWidgets.QLabel("Combined runtime: --")
             self.runtime_summary.setObjectName("muted")
             results_header.addWidget(self.runtime_summary)
             results_layout.addLayout(results_header)
             actions = QtWidgets.QHBoxLayout()
+            actions.setContentsMargins(12, 6, 12, 6)
             for label, action in (
                 ("Shuffle", self.shuffle_results),
                 ("Clear selection", self.clear_selection),
@@ -394,7 +330,7 @@ def main() -> None:
             self.results = QtWidgets.QTableWidget(0, 4)
             self.results.setAccessibleName("Video library results")
             self.results.setHorizontalHeaderLabels(
-                ["Preview", "Video", "Tags", "Location status"]
+                ["Preview", "Video", "Tags", "Status"]
             )
             self.results.setSelectionBehavior(
                 QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
@@ -421,9 +357,9 @@ def main() -> None:
                 1, QtWidgets.QHeaderView.ResizeMode.Stretch
             )
             header_view.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Fixed)
-            header_view.resizeSection(2, 220)
+            header_view.resizeSection(2, 200)
             header_view.setSectionResizeMode(3, QtWidgets.QHeaderView.ResizeMode.Fixed)
-            header_view.resizeSection(3, 250)
+            header_view.resizeSection(3, 150)
             self.results_stack.addWidget(self.results)
             empty_state = QtWidgets.QWidget()
             self.empty_state = empty_state
@@ -442,7 +378,7 @@ def main() -> None:
             )
             self.results_stack.addWidget(empty_state)
             results_layout.addWidget(self.results_stack, 1)
-            main_layout.addWidget(results_card, 1)
+            workspace_layout.addWidget(results_card, 1)
 
             footer = QtWidgets.QHBoxLayout()
             self.status_label = QtWidgets.QLabel("Ready.")
@@ -454,12 +390,92 @@ def main() -> None:
             self.dark_mode_check = QtWidgets.QCheckBox("Dark mode")
             self.dark_mode_check.toggled.connect(self.toggle_dark_mode)
             footer.addWidget(self.dark_mode_check)
-            main_layout.addLayout(footer)
-            main_scroller = QtWidgets.QScrollArea()
-            main_scroller.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-            main_scroller.setWidgetResizable(True)
-            main_scroller.setWidget(main)
-            shell.addWidget(main_scroller, 1)
+            workspace_layout.addLayout(footer)
+            shell.addWidget(workspace, 1)
+
+            sidebar = QtWidgets.QFrame()
+            sidebar.setObjectName("sidebar")
+            sidebar.setFixedWidth(320)
+            sidebar_layout = QtWidgets.QVBoxLayout(sidebar)
+            sidebar_layout.setContentsMargins(16, 18, 16, 14)
+            sidebar_layout.setSpacing(10)
+            inspector_heading = QtWidgets.QLabel("Video inspector")
+            inspector_heading.setObjectName("sectionTitle")
+            sidebar_layout.addWidget(inspector_heading)
+            self.selection_badge = QtWidgets.QLabel("No selection")
+            self.selection_badge.setObjectName("warningBadge")
+            sidebar_layout.addWidget(self.selection_badge)
+            self.current_video_label = QtWidgets.QLabel("Current video: none")
+            self.current_video_label.setObjectName("muted")
+            self.current_video_label.setWordWrap(True)
+            sidebar_layout.addWidget(self.current_video_label)
+            sidebar_layout.addSpacing(6)
+            sidebar_layout.addWidget(QtWidgets.QLabel("Media player"))
+            player_row = QtWidgets.QVBoxLayout()
+            self.player_picker = QtWidgets.QComboBox()
+            self.player_picker.addItems(list(self.player_by_label))
+            self.player_picker.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Fixed,
+            )
+            player_row.addWidget(self.player_picker)
+            choose_player = QtWidgets.QPushButton("Choose other...")
+            choose_player.setProperty("sidebarAction", True)
+            choose_player.clicked.connect(self.choose_player)
+            player_row.addWidget(choose_player)
+            sidebar_layout.addLayout(player_row)
+            playback_row = QtWidgets.QHBoxLayout()
+            for label, action in (
+                ("Play all", self.play_results),
+                ("Add to playlist", self.add_results_to_playlist),
+            ):
+                button = QtWidgets.QPushButton(label)
+                button.setProperty("sidebarAction", True)
+                button.clicked.connect(action)
+                playback_row.addWidget(button)
+            sidebar_layout.addLayout(playback_row)
+
+            tag_box = QtWidgets.QFrame()
+            tag_box.setObjectName("quickTag")
+            tag_layout = QtWidgets.QVBoxLayout(tag_box)
+            tag_layout.setContentsMargins(0, 12, 0, 12)
+            tag_layout.setSpacing(8)
+            tagging_heading = QtWidgets.QLabel("Quick tagging")
+            tagging_heading.setObjectName("sectionTitle")
+            tag_layout.addWidget(tagging_heading)
+            self.tag_entry = QtWidgets.QLineEdit()
+            self.tag_entry.setPlaceholderText("Enter comma-separated tags")
+            self.tag_entry.setAccessibleName("Comma-separated tags")
+            self.tag_entry.returnPressed.connect(self.add_tags_to_selected)
+            self.tag_model = QtCore.QStringListModel(self)
+            self.tag_completer = TagCompleter(self.tag_model, self.tag_entry)
+            self.tag_completer.setCaseSensitivity(
+                QtCore.Qt.CaseSensitivity.CaseInsensitive
+            )
+            self.tag_completer.setCompletionMode(
+                QtWidgets.QCompleter.CompletionMode.PopupCompletion
+            )
+            self.tag_completer.setFilterMode(QtCore.Qt.MatchFlag.MatchContains)
+            self.tag_entry.setCompleter(self.tag_completer)
+            tag_layout.addWidget(self.tag_entry)
+            tag_actions = QtWidgets.QHBoxLayout()
+            self.tag_action_button = QtWidgets.QPushButton("Tag actions")
+            tag_menu = QtWidgets.QMenu(self.tag_action_button)
+            tag_menu.addAction("Add tags", self.add_tags_to_selected)
+            tag_menu.addAction("Remove tags", self.remove_tags_from_selected)
+            tag_menu.addAction("Edit video tags", self.edit_video_tags)
+            self.tag_action_button.setMenu(tag_menu)
+            tag_actions.addWidget(self.tag_action_button)
+            tag_layout.addLayout(tag_actions)
+            sidebar_layout.addWidget(tag_box)
+            sidebar_layout.addStretch()
+            help_text = QtWidgets.QLabel(
+                "Separate tags with commas for any match; use AND to require all tags."
+            )
+            help_text.setObjectName("muted")
+            help_text.setWordWrap(True)
+            sidebar_layout.addWidget(help_text)
+            shell.addWidget(sidebar)
 
             self.statusBar().hide()
             self._configure_shortcuts()
@@ -543,6 +559,29 @@ def main() -> None:
                 QFrame#sidebar, QFrame#sidebar QWidget {{
                     background: {colors["sidebar"]};
                 }}
+                QFrame#workspaceRail, QFrame#workspaceRail QWidget {{
+                    background: {colors["sidebar"]};
+                }}
+                QFrame#searchBar {{
+                    background: {colors["panel"]};
+                    border: 1px solid {colors["border"]};
+                    border-radius: 5px;
+                }}
+                QFrame#searchBar QWidget {{
+                    background: {colors["panel"]};
+                }}
+                QFrame#resultsWorkspace {{
+                    background: {colors["background"]};
+                    border: 1px solid {colors["border"]};
+                    border-radius: 5px;
+                }}
+                QFrame#resultsWorkspace QWidget {{
+                    background: {colors["background"]};
+                }}
+                QFrame#quickTag {{
+                    border-top: 1px solid {colors["border"]};
+                    border-bottom: 1px solid {colors["border"]};
+                }}
                 QFrame#card {{
                     background: {colors["card"]};
                     border: 1px solid {colors["border"]};
@@ -561,6 +600,11 @@ def main() -> None:
                     font-size: 21pt;
                     font-weight: 700;
                 }}
+                QLabel#railBrand {{
+                    color: {colors["secondary"]};
+                    font-size: 18pt;
+                    font-weight: 800;
+                }}
                 QLabel#sectionTitle {{
                     font-size: 13pt;
                     font-weight: 700;
@@ -571,8 +615,9 @@ def main() -> None:
                 QLabel#libraryCount {{
                     background: {colors["panel"]};
                     color: {colors["secondary"]};
-                    padding: 6px 10px;
+                    padding: 5px 4px;
                     border-radius: 4px;
+                    font-size: 10pt;
                     font-weight: 600;
                 }}
                 QLabel#warningBadge {{
@@ -595,13 +640,30 @@ def main() -> None:
                 }}
                 QFrame#sidebar QPushButton[sidebarAction="true"],
                 QFrame#sidebar QComboBox,
-                QFrame#card QPushButton[resultAction="true"] {{
+                QFrame#resultsWorkspace QPushButton[resultAction="true"] {{
                     background: {colors["panel"]};
                 }}
                 QFrame#sidebar QPushButton[sidebarAction="true"],
                 QFrame#sidebar QComboBox {{
                     font-size: 11pt;
                     padding: 8px;
+                }}
+                QFrame#sidebar QPushButton[sidebarAction="true"] {{
+                    padding-left: 7px;
+                    padding-right: 7px;
+                }}
+                QFrame#workspaceRail QPushButton[railAction="true"] {{
+                    min-height: 42px;
+                    padding: 7px 3px;
+                    border-color: transparent;
+                    background: transparent;
+                    color: {colors["text_muted"]};
+                    font-size: 9pt;
+                }}
+                QFrame#workspaceRail QPushButton[railAction="true"]:hover {{
+                    background: {colors["selection"]};
+                    border-color: {colors["border"]};
+                    color: {colors["text"]};
                 }}
                 QPushButton[navigation="true"] {{
                     background: transparent;
@@ -791,7 +853,7 @@ def main() -> None:
                 self.category_picker.setCurrentIndex(max(index, 0))
                 self.category_picker.blockSignals(False)
                 self.library_label.setText(
-                    f"Library: {count} video{'' if count == 1 else 's'}"
+                    f"{count} video{'' if count == 1 else 's'}"
                 )
                 query = self.search_entry.text().strip()
                 category = self._selected_category()

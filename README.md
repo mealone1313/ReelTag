@@ -105,13 +105,21 @@ projector-blue accents `#4EA8DE`.
 ### Screenshots
 
 <p align="center">
+  <img src="previews/screenshots/alt-2-cut-list.png"
+       alt="ReelTag compact Library queue layout" width="900">
+</p>
+
+The current compact layout keeps the command rail, result queue, and
+video inspector visible together.
+
+<p align="center">
   <img src="assets/screenshots/reeltag-library.png"
-       alt="ReelTag library in the light theme" width="900">
+       alt="Earlier ReelTag library layout exploration in the light theme" width="900">
 </p>
 
 <p align="center">
   <img src="assets/screenshots/reeltag-library-dark.png"
-       alt="ReelTag library in dark mode" width="900">
+       alt="Earlier ReelTag library layout exploration in dark mode" width="900">
 </p>
 
 The screenshots use generated sample filenames and tags; no personal media or
@@ -141,6 +149,13 @@ The Qt frontend provides library search, thumbnails, tagging, video
 import/removal, playback, running-playlist integration, folder relinking,
 themes, and VLC live tagging. Right-clicking one or more result rows and
 choosing **Play selected** plays all currently selected videos.
+
+The main window uses the compact **Library queue** layout: a narrow navigation
+rail, a searchable results table with bulk actions, and a persistent video
+inspector for playback and quick tagging. Search and selection remain in the
+center while player, tag, relink, and playlist controls stay visible at the
+side. All three original layout explorations remain available as isolated
+synthetic-data backups under `previews/`.
 
 ## Linux installation
 

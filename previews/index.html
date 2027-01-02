@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+THESIS: A library should feel like its footage, while keeping every tagging task immediate.
+OWN-WORLD: ReelTag's near-black cinema, curtain red, brass, and projector blue; tactile frames rather than generic dashboard chrome.
+STORY: Compare three complete ways to browse, inspect, tag, play, and relink the same synthetic library.
+FIRST VIEWPORT: A persistent concept switcher sits above a full-bleed layout, with the active concept owning the entire application frame.
+FORM: Preview-only, three deliberately different operation surfaces; no production files or personal metadata are involved.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>ReelTag — Layout Preview Lab</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body data-theme="cinema">
+    <header class="lab-bar">
+      <a class="lab-brand" href="#" aria-label="ReelTag layout preview home">
+        <span class="lab-monogram">RT</span>
+        <span>Layout preview lab</span>
+      </a>
+      <nav class="concept-switcher" aria-label="Choose a layout concept">
+        <button class="concept-button" data-layout="screening" aria-pressed="false">
+          <span class="concept-index">01</span>
+          <span>Screening room</span>
+        </button>
+        <button class="concept-button is-active" data-layout="workspace" aria-pressed="true">
+          <span class="concept-index">02</span>
+          <span>Cut list</span>
+        </button>
+        <button class="concept-button" data-layout="editorial" aria-pressed="false">
+          <span class="concept-index">03</span>
+          <span>Curator's desk</span>
+        </button>
+      </nav>
+      <div class="lab-utilities">
+        <span class="preview-badge">Synthetic preview</span>
+        <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch to electric dark theme" title="Toggle theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="preview" tabindex="-1"></main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -436,8 +436,14 @@ assert details[-1] == "denied folder", details
                     if widget.windowTitle() == "ReelTag"
                 )
                 application.processEvents()
+                rail = window.findChild(QtWidgets.QFrame, "workspaceRail")
                 sidebar = window.findChild(QtWidgets.QFrame, "sidebar")
                 results_card = window.results_stack.parentWidget()
+                self.assertIsNotNone(rail)
+                self.assertIsNotNone(
+                    window.findChild(QtWidgets.QFrame, "resultsWorkspace")
+                )
+                self.assertEqual(sidebar.width(), 320)
                 self.assertIs(window.player_picker.parentWidget(), sidebar)
 
                 def button_in(parent: QtWidgets.QWidget, label: str):
